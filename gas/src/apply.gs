@@ -4,7 +4,7 @@
  *  - 受付はマスターシートの applications タブに追記するだけ（既存タブは変更しない）。応募者への自動返信は送らない。
  *  - 例外時はスタックトレースを返さず internal_error。
  */
-const MONITOR_APPLY_DEADLINE_MS_ = new Date('2026-11-24T23:59:59+09:00').getTime();   // JST 23:59:59 まで受付
+const MONITOR_APPLY_DEADLINE_MS_ = new Date('2026-12-21T23:59:59+09:00').getTime();   // JST 23:59:59 まで受付
 const MONITOR_APPLY_SHEET_ = 'applications';
 const MONITOR_APPLY_HEADER_ = ['received_at', 'shop_name', 'shop_url', 'contact_name', 'email', 'monthly_orders', 'follow_mail', 'rms_api', 'browser', 'expectation', 'case_publish', 'status', 'memo'];
 const MONITOR_TURNSTILE_VERIFY_URL_ = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
@@ -22,7 +22,7 @@ const MONITOR_OPTIONS_ = {
 const MONITOR_SHOP_CODE_RE_ = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const MONITOR_LIMITS_ = { shop_name: 100, contact_name: 50, email: 254, expectation: 1000 };
 
-/** 締切判定（JST 2026-11-24 23:59:59 を超えたら true） */
+/** 締切判定（JST 2026-12-21 23:59:59 を超えたら true） */
 function monitorApplyClosed_(nowMs) { return nowMs > MONITOR_APPLY_DEADLINE_MS_; }
 
 /** ハニーポット（隠し項目 website）に値があれば true */
@@ -155,7 +155,7 @@ function testMonitorApplyValidation() {
     ['同意なしは NG', bad({ consent: false }, 'consent')],
     ['1行項目の改行は空白に畳む', mod({ shop_name: 'A\r\nB' }).clean.shop_name === 'A B'],
     ['数式インジェクション: = + - @ 始まりにアポストロフィを付ける', ['=1+1', '+1', '-1', '@x'].every(v => buildMonitorApplyRow_(Object.assign({}, validateMonitorApply_(ok).clean, { shop_name: v, expectation: v }), 't')[1] === "'" + v)],
-    ['締切: 2026-11-24 23:59:59 JST は受付・翌0:00 は終了', !monitorApplyClosed_(new Date('2026-11-24T23:59:59+09:00').getTime()) && monitorApplyClosed_(new Date('2026-11-25T00:00:00+09:00').getTime())],
+    ['締切: 2026-12-21 23:59:59 JST は受付・翌0:00 は終了', !monitorApplyClosed_(new Date('2026-12-21T23:59:59+09:00').getTime()) && monitorApplyClosed_(new Date('2026-12-22T00:00:00+09:00').getTime())],
     ['ハニーポット: 値があれば true、空・未指定は false', isMonitorApplyHoneypot_({ website: 'x' }) && !isMonitorApplyHoneypot_({ website: '' }) && !isMonitorApplyHoneypot_({})]
   ];
   let ng = 0;

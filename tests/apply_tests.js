@@ -40,7 +40,7 @@ Object.assign(ctx, { UrlFetchApp, MailApp, CacheService, PropertiesService: { ge
 ctx.Utilities = Object.assign({}, Utilities, { computeDigest: (a, s) => [...crypto.createHash('sha256').update(s, 'utf8').digest()].map(b => (b > 127 ? b - 256 : b)), DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, formatDate: (d, tz, f) => fmtJst(d, f) });
 vm.createContext(ctx);
 ['crypto_store.gs', 'tenant.gs', 'billing.gs', 'apply.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
-// 受付締切（2026-11-24）を過ぎても受付中の挙動を検証できるよう、vm 内の現在時刻を締切前に固定する（締切判定そのものは境界テストで別途確認）
+// 受付締切（2026-12-21）より前の時刻（2026-11-20）に vm 内の現在時刻を固定し、締切の日が来ても受付中の挙動を検証できるようにする（締切判定そのものは境界テストで別途確認）
 vm.runInContext("Date.now = function () { return new Date('2026-11-20T12:00:00+09:00').getTime(); };", ctx);
 let pass = 0; const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + '\n       ' + e.message); process.exitCode = 1; } };
 const tabs = () => books.MASTER.sheets;
@@ -57,7 +57,29 @@ t('TURNSTILE_SECRET 未設定は not_ready。Turnstile へ通信せず、applica
 props2.TURNSTILE_SECRET = 'test-secret-not-real';
 t('ハニーポットに値 → ok:true だが保存・通信・メールなし', () => { reset(); const r = ctx.handleMonitorApply_(good({ website: 'http://spam' })); assert.equal(r.ok, true); assert.equal(fetchCalls.length, 0); assert.equal(sent.length, 0); assert.equal(Object.keys(tabs()).sort().join(','), tabsBefore); });
 t('締切を過ぎたら closed（通信・保存なし）', () => { reset(); vm.runInContext('var __c = monitorApplyClosed_; monitorApplyClosed_ = function () { return true; };', ctx); try { assert.equal(ctx.handleMonitorApply_(good()).error, 'closed'); assert.equal(fetchCalls.length, 0); } finally { vm.runInContext('monitorApplyClosed_ = __c;', ctx); } });
-t('締切時刻の境界（JST 11/24 23:59:59 まで受付）', () => { assert.equal(ctx.monitorApplyClosed_(new Date('2026-11-24T23:59:59+09:00').getTime()), false); assert.equal(ctx.monitorApplyClosed_(new Date('2026-11-25T00:00:00+09:00').getTime()), true); });
+t('締切時刻の境界（JST 12/21 23:59:59 まで受付）', () => { assert.equal(ctx.monitorApplyClosed_(new Date('2026-12-21T23:59:59+09:00').getTime()), false); assert.equal(ctx.monitorApplyClosed_(new Date('2026-12-22T00:00:00+09:00').getTime()), true); });
+t('2026-11-30（今日）の正午 JST は受付中、2026-12-22 の正午 JST は終了', () => { assert.equal(ctx.monitorApplyClosed_(new Date('2026-11-30T12:00:00+09:00').getTime()), false); assert.equal(ctx.monitorApplyClosed_(new Date('2026-12-22T12:00:00+09:00').getTime()), true); });
+t('画面側の締切: apply.html / index.html の data-deadline がすべて 2026-12-21 で apply.gs と一致し、判定式が 11/30・12/21 は受付中、12/22 は終了', () => {
+  const root = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+  const apply = rd('apply.html'), index = rd('index.html'), js = rd('apply.js');
+  const dl = h => [...h.matchAll(/data-deadline="([^"]*)"/g)].map(m => m[1]);
+  assert.equal(dl(apply).length, 1); assert.equal(dl(index).length, 2);
+  const all = dl(apply).concat(dl(index)); assert.ok(all.every(d => d === '2026-12-21'), all.join(','));
+  const gs = /new Date\('(\d{4}-\d{2}-\d{2})T23:59:59\+09:00'\)/.exec(load('apply.gs'))[1]; assert.equal(gs, all[0]);
+  // apply.js の jstToday と判定式、index.html のインライン判定をソースから抜き出して評価する
+  const fn = /function jstToday\(\) \{[^}]*\}/.exec(js)[0];
+  assert.ok(js.includes("jstToday() > form.getAttribute('data-deadline')"));
+  const idxToday = /var today = (new Date\(Date\.now\(\) \+ 9 \* 3600e3\)\.toISOString\(\)\.slice\(0, 10\));/.exec(index)[1];
+  assert.ok(index.includes("today > sec.getAttribute('data-deadline')"));
+  const closedApply = (iso, d) => { const D = function (x) { return new Date(x); }; D.now = () => new Date(iso).getTime(); return new Function('Date', `${fn}; return jstToday() > ${JSON.stringify(d)};`)(D); };
+  const closedIndex = (iso, d) => { const D = function (x) { return new Date(x); }; D.now = () => new Date(iso).getTime(); return new Function('Date', `var today = ${idxToday}; return today > ${JSON.stringify(d)};`)(D); };
+  const d = dl(apply)[0];
+  [closedApply, closedIndex].forEach(c => {
+    assert.equal(c('2026-11-30T12:00:00+09:00', d), false);
+    assert.equal(c('2026-12-21T23:59:59+09:00', d), false);
+    assert.equal(c('2026-12-22T00:00:00+09:00', d), true);
+  });
+});
 
 console.log('Turnstile');
 t('success=false / hostname 違い / トークン無しは verify_failed（保存なし）', () => {

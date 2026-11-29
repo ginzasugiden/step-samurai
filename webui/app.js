@@ -197,6 +197,8 @@ document.getElementById('excluded-add-btn').addEventListener('click', () => {
 
 // ===== 設定タブ =====
 
+const LEGACY_READONLY_SETTING_KEYS = ['review_thanks_min_rating'];   // gas/src/config.gs STORE_READONLY_SETTING_KEYS_ と同じ
+
 function renderSettings(settings) {
   const container = document.getElementById('settings-list');
   container.innerHTML = '';
@@ -225,6 +227,22 @@ function renderSettings(settings) {
 
     const row = document.createElement('div');
     row.className = 'row';
+
+    // 旧方式（参考表示のみ）のキーは入力欄を出さず、値の表示と新しい編集場所への案内だけにする
+    if (LEGACY_READONLY_SETTING_KEYS.indexOf(s.key) >= 0) {
+      const val = document.createElement('span');
+      val.className = 'readonly-value';
+      val.textContent = '現在の値: ' + s.value;
+      row.appendChild(val);
+      const guide = document.createElement('a');
+      guide.href = 'settings.html';
+      guide.textContent = '★の区切りはメール設定（settings.html）で編集します';
+      guide.style.marginLeft = '0.75rem';
+      row.appendChild(guide);
+      card.appendChild(row);
+      container.appendChild(card);
+      return;
+    }
 
     const input = document.createElement('input');
     input.type = 'text';

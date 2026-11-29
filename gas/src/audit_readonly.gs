@@ -35,6 +35,65 @@ function auditOnboardingReadiness() {
   return out.errors.length;
 }
 
+/**
+ * 稼働状況の一覧（読み取り専用）。GAS エディタから人が引数なしで実行する。
+ * シートへの書き込み・メール送信・外部 API 呼び出しはしない（タブ自動作成の関数も呼ばない）。個人情報・秘密値は出さない。
+ * 実行ログに PARITY_JSON_BEGIN ... PARITY_JSON_END で挟んだ JSON を1回だけ出力し、同じオブジェクトを返す。
+ * 送信件数は sends.sent_at が直近7日（JST。今日の7日前の日付以降）の行を type 厳密一致で数える（result==='sent' が成功、'error' 始まりが失敗）。
+ */
+function auditParityStatus() {
+  const out = { generated_at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss'), tenants: [], errors: [] };
+  const since = Utilities.formatDate(new Date(Date.now() - 7 * 86400000), 'Asia/Tokyo', 'yyyy-MM-dd');
+  let tenants = [];
+  try { tenants = listAllTenants_(); } catch (e) { out.errors.push(`list_tenants: ${String(e.message).substring(0, 100)}`); }
+  let hasSecretsTab = false;   // getTenantSecretMeta_ はタブが無いと作ってしまうため、あるときだけ期限を読む
+  try { hasSecretsTab = !!getMasterWorkbook_().getSheetByName('tenant_secrets'); } catch (e) { out.errors.push(`master: ${String(e.message).substring(0, 100)}`); }
+
+  tenants.forEach(t => {
+    if (t.status === 'disabled') { out.tenants.push({ tenant_id: t.tenant_id, status: t.status }); return; }   // シートは開かない
+    try {
+      const o = { tenant_id: t.tenant_id, status: t.status };
+      let b = null;
+      try { b = readBillingRow_(t.tenant_id); } catch (e) { b = null; }
+      o.billing = b ? { plan: b.plan, billing_status: b.billing_status, trial_end: b.trial_end } : null;
+
+      const ss = SpreadsheetApp.openById(t.spreadsheet_id);
+      const st = ss.getSheetByName('settings');
+      const m = {};
+      if (st) { const tb = auditRows_(st); const ki = tb.idx('key'), vi = tb.idx('value'); tb.rows.forEach(r => { m[auditStr_(r.v[ki])] = r.v[vi]; }); }
+      o.ext_version = auditStr_(m.ext_version);
+      o.ext_status = auditStr_(m.ext_status);
+      o.last_review_sync_at = auditDateTime_(m.last_review_sync_at);
+      o.dry_run = auditStr_(m.dry_run);
+      o.go_live_date = auditDate_(m.go_live_date) || auditStr_(m.go_live_date);
+      o.review_thanks_since = 'review_thanks_since' in m ? (auditDate_(m.review_thanks_since) || auditStr_(m.review_thanks_since)) : '(missing)';
+      o.review_mode = validateTierBoundaries_(m.review_tier_count, m.review_tier_b1, m.review_tier_b2).ok ? 'tiers' : 'unconfigured';   // getReviewTierConfig_ が非 null になる条件と同じ（キャッシュを介さず直接読む）
+      o.license_expires_at = hasSecretsTab ? getLicenseExpiresAt_(t.tenant_id) : '';
+
+      const c = { follow_sent: 0, follow_failed: 0, review_thanks_sent: 0, review_thanks_failed: 0 };
+      const sd = ss.getSheetByName('sends');
+      if (sd) {
+        const tb = auditRows_(sd);
+        const ti = tb.idx('type'), ai = tb.idx('sent_at'), ri = tb.idx('result');
+        tb.rows.forEach(r => {
+          if ((auditDate_(r.v[ai]) || '') < since) return;
+          const ty = auditStr_(r.v[ti]), res = auditStr_(r.v[ri]);
+          if (ty !== 'follow' && ty !== 'review_thanks') return;
+          if (res === 'sent') c[ty + '_sent']++;
+          else if (res.indexOf('error') === 0) c[ty + '_failed']++;
+        });
+      }
+      Object.assign(o, c);
+      out.tenants.push(o);
+    } catch (e) {
+      out.errors.push(`${t.tenant_id}: ${String(e.message).substring(0, 100)}`);
+    }
+  });
+
+  Logger.log('PARITY_JSON_BEGIN\n' + JSON.stringify(out) + '\nPARITY_JSON_END');
+  return out;
+}
+
 function auditStr_(v) { return v === null || v === undefined ? '' : String(v); }
 
 /** Date でも文字列でも JST の 'yyyy-MM-dd' に正規化（日付以外は空文字） */

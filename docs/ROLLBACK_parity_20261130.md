@@ -1,0 +1,27 @@
+# ロールバック手順（2026-11-30 機能追加 PHASE 0〜5）
+
+各 PHASE の着手前に `backup/pre-phaseN-20261130` のタグを打ってある。戻すときは **戻したい PHASE のタグ**を使う（PHASE 2 を戻すと PHASE 3 以降も一緒に戻る）。
+
+## 共通の手順
+
+```bash
+cd X:\projects\step-samurai
+git checkout backup/pre-phaseN-20261130 -- gas/src webui extension lolipop
+cd gas
+clasp push -u ginzasugiden -f
+clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1EUtC8oXGpFRwZ67vJSC8vL4BQySoomPqI_7w -d "rollback to pre-phaseN"
+```
+
+- `-i` なしの `clasp deploy` は使わない（URL が変わり管理画面が壊れる）。
+- 画面（webui）は GitHub Pages なので、戻したファイルをコミットして push すると反映される。
+- シートは列・タブ・設定キーの「追加」だけなので戻さなくてよい（古いコードは追加分を読まない）。
+- 新機能はすべて設定キーが既定オフ。コードを戻さずに止めたいだけなら、該当キーを空または `false` にする（各 PHASE の「設定だけで止める」を参照）。
+
+## PHASE 0（現状監査・暫定例外の削除・licenseKey 期限）
+
+タグ: `backup/pre-phase0-20261130`
+
+- 追加されたもの: マスターの `license_alerts` タブ、Script Properties `RMS_AUTH_ERROR_SINCE__<tenant_id>`（楽天 API の認証エラーが起きたときだけ）、`tenant_secrets` の rms 行の meta `license_expires_at`、settings キー `license_expires_at`（旧方式の店舗だけ）。いずれも残して問題ない。
+- tokyoflower 暫定例外（段階設定が未保存でも旧方式で送る）を削除した。戻すと例外が復活する。
+  - 例外を戻さずにレビューお礼を再開する方法: GAS エディタで `migrateTokyoflowerTiers` を実行する（今の送信対象を変えずに段階設定へ移す。冪等）。
+- 設定だけで止める: 店舗宛ての licenseKey 警告メールは、期限日（メール設定画面「楽天APIキーの期限」）を空にすると期限系は止まる。認証エラー系は Script Properties の `RMS_AUTH_ERROR_SINCE__<tenant_id>` を削除すると止まる（認証が直れば自動で消える）。

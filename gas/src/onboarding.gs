@@ -198,7 +198,9 @@ function updateCredentials_(tenantId, payload) {
   const prevSecret = getTenantSecret_(tenantId, 'rms');
   const sidKeep = (prevSecret && (prevSecret.meta.sid || prevSecret.secret.sid)) || meta.sid || '';
   if (sidKeep) meta.sid = sidKeep;   // 更新で sid を失わない
+  if (exp) meta.license_expires_at = toJstDateString_(exp);   // 新しいキーの期限が古い手入力（meta.license_expires_at）より優先されるよう揃える（license_alerts.gs）
   putTenantSecret_(tenantId, 'rms', { service_secret: ss, license_key: lk, sid: sidKeep }, meta);
+  try { clearRmsAuthError_(tenantId); } catch (e) { /* 記録の削除に失敗しても保存は成功扱い */ }   // 新しいキーで接続テストに成功した＝認証エラー記録を消す
   return { ok: true, expiry: meta.expiry };
 }
 

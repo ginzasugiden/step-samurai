@@ -9,7 +9,7 @@
  *  - 履歴 ......................... settings_history タブ（id, saved_at, saved_by, kind, before_json, after_json）
  *
  * 安全設計: 店舗用関数は呼び出し元（webapp.gs）が verifyTenantToken_ で解決した tenantId だけを受け取る。
- * レビュー段階の設定が未保存の間は送らない（fail-closed）。例外は LEGACY_REVIEW_THANKS_TENANTS_ のみ（移行完了までの暫定）。
+ * レビュー段階の設定が未保存の間は全テナント一律で送らない（fail-closed。tokyoflower の暫定例外は削除済み）。
  */
 
 const TIER_MAX_ = 3;
@@ -18,7 +18,6 @@ const MAIL_BODY_MAX_ = 5000;
 const FOLLOW_DELAY_MIN_ = 1;
 const FOLLOW_DELAY_MAX_ = 30;
 const TOS_COUPON_VERSION_ = '1.3';   // 段階別クーポンの保存に必要な規約バージョン
-const LEGACY_REVIEW_THANKS_TENANTS_ = ['tokyoflower'];   // 段階設定が未保存でも従来の min_rating 方式で動かす店舗（migrateTokyoflowerTiers 実行後は不要）
 
 // 画面・プレビューに出す使える変数（{{...}} が正式。{coupon_url} {rating} は単括弧でも書ける）
 const TIER_MAIL_VARIABLES_ = ['buyer_name', 'shop_name', 'ship_date', 'shop_signature', 'review_url', 'rating', 'coupon_url'];
@@ -150,9 +149,6 @@ function getReviewTierConfig_(tenantId) {
   }
   return { count: v.count, b1: v.b1, b2: v.b2, ranges: v.ranges, tiers: tiers };
 }
-
-/** 段階設定が使えない（未保存）店舗でも従来方式で動かしてよいか（暫定の例外） */
-function isLegacyReviewThanksTenant_(tenantId) { return LEGACY_REVIEW_THANKS_TENANTS_.indexOf(tenantId) >= 0; }
 
 // ===== settings_history =====
 

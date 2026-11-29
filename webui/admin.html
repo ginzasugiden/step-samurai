@@ -42,6 +42,12 @@
       <div class="table-wrap"><table id="sync-problems-table"><thead><tr><th>tenant_id</th><th>店舗名</th><th>原因</th><th>経過時間</th><th>最後に成功した日時</th></tr></thead><tbody></tbody></table></div>
     </section>
 
+    <section class="card" id="license-problems-card" hidden>
+      <h2>要対応：楽天APIのライセンスキー（期限・認証エラー）</h2>
+      <p class="hint">認証エラーが出ている店舗と、有効期限まで14日以内・期限切れの店舗です（認証エラー先頭、残り日数の少ない順）。店舗へ警告メールが自動で送られます（14日前・7日前・3日前・当日、期限切れ後は毎日）。</p>
+      <div class="table-wrap"><table id="license-problems-table"><thead><tr><th>tenant_id</th><th>店舗名</th><th>原因</th><th>期限</th><th>残り日数</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
     <section class="card">
       <h2>テナント一覧</h2>
       <div class="table-wrap"><table id="tenant-table"><thead>

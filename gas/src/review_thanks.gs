@@ -9,7 +9,8 @@
  * 対象条件（すべて満たす注文にのみ送る・fail-closed）:
  *  1. settings.review_thanks_since が設定済み（未設定なら全スキップ＝過去レビューへの一斉送信を防ぐ）
  *  2. reviews タブに order_number が一致するレビューがあり、その最新 posted_at ≧ review_thanks_since
- *  3. そのレビューの最低評価 ≧ settings.review_thanks_min_rating（既定3。低評価は自動送信せずログ）
+ *  3. レビュー段階の設定（review_tier_count 等）が保存済みで、そのレビューの最低評価が属する段階が有効・文面あり
+ *     （未保存なら全テナント一律で送らない＝fail-closed。旧 review_thanks_min_rating 方式と tokyoflower の暫定例外は削除済み）
  *  4. orders.status ≠ cancelled、ship_date あり、ship_date ≧ go_live_date
  *  5. settings.exclude_orders に含まれない
  *  6. sends に type='review_thanks' の成功行が無い（同一注文に二度送らない）
@@ -125,17 +126,15 @@ function collectPendingReviewThanks_(tenantId) {
     out.disabled = 'go_live_date_unset';
     return out;
   }
-  // 段階設定が保存済みなら段階別、未保存なら送らない（fail-closed）。移行前の暫定例外店舗のみ従来の min_rating 方式
+  // 段階設定が保存済みなら段階別、未保存なら全テナント一律で送らない（fail-closed）
   const tierCfg = getReviewTierConfig_(tenantId);
-  if (tierCfg) out.mode = 'tiers';
-  else if (isLegacyReviewThanksTenant_(tenantId)) out.mode = 'legacy';
-  else {
+  if (!tierCfg) {
     Logger.log(`[${tenantId}] review_thanks: レビュー段階の設定が未保存のため全スキップ（fail-closed）`);
     out.disabled = 'tiers_unset';
     return out;
   }
-  const tierSettings = tierCfg ? { review_tier_count: tierCfg.count, review_tier_b1: tierCfg.b1, review_tier_b2: tierCfg.b2 } : null;
-  const minRating = tierCfg ? 1 : getReviewThanksMinRating_(tenantId);
+  out.mode = 'tiers';
+  const tierSettings = { review_tier_count: tierCfg.count, review_tier_b1: tierCfg.b1, review_tier_b2: tierCfg.b2 };
   const excluded  = getTenantExcludedOrders_(tenantId);
   const reviews   = collectReviewsByOrder_(tenantId);
   if (!Object.keys(reviews).length) return out;
@@ -159,13 +158,10 @@ function collectPendingReviewThanks_(tenantId) {
     if (!shipDate)                                          return skip('not_shipped', orderNumber);
     if (!isOnOrAfterGoLiveDate_(shipDate, goLiveDate))      return skip('before_go_live', orderNumber);
     if (!rv.posted_at || rv.posted_at < since)              return skip('review_before_since', orderNumber);
-    let tierNo = null;
-    if (tierCfg) {
-      tierNo = resolveReviewTier_(tierSettings, rv.rating);
-      if (!tierNo)                                          return skip('no_tier', orderNumber);
-      if (!tierCfg.tiers[tierNo].enabled)                   return skip('tier_disabled', orderNumber);
-      if (!tierCfg.tiers[tierNo].subject || !tierCfg.tiers[tierNo].body) return skip('tier_empty', orderNumber);
-    } else if (rv.rating < minRating)                       return skip('low_rating', orderNumber);
+    const tierNo = resolveReviewTier_(tierSettings, rv.rating);
+    if (!tierNo)                                            return skip('no_tier', orderNumber);
+    if (!tierCfg.tiers[tierNo].enabled)                     return skip('tier_disabled', orderNumber);
+    if (!tierCfg.tiers[tierNo].subject || !tierCfg.tiers[tierNo].body) return skip('tier_empty', orderNumber);
     if (alreadySent_(sends, orderNumber, 'review_thanks'))  return skip('already_sent', orderNumber);
 
     out.targets.push({
@@ -181,9 +177,6 @@ function collectPendingReviewThanks_(tenantId) {
     });
   });
 
-  if (out.skipped.low_rating && out.skipped.low_rating.length) {
-    Logger.log(`[${tenantId}] review_thanks: 低評価(<${minRating})のため自動送信しない注文（個別対応を検討）: ${out.skipped.low_rating.join(', ')}`);
-  }
   return out;
 }
 

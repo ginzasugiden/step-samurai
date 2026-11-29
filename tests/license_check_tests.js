@@ -21,7 +21,7 @@ const books = { MASTER: new SS({ tenants: master }) };
 const ctx = { PropertiesService, Utilities, Logger, console, SpreadsheetApp: { openById: id => books[id] }, hash_equals_: (a, b) => a === b,
   CacheService: { getScriptCache: () => ({ get: () => null, put() {}, remove() {} }) } };
 vm.createContext(ctx);
-['crypto_store.gs', 'tenant.gs', 'billing.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
+['crypto_store.gs', 'tenant.gs', 'billing.gs', 'config.gs', 'license_alerts.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
 vm.runInContext('var __today = "2026-10-20"; function billingToday_() { return __today; } function billingNowStr_() { return __today + " 09:00:00"; }', ctx);
 const setToday = d => vm.runInContext(`__today = "${d}"`, ctx);
 
@@ -41,7 +41,7 @@ t('30日以内と失効済みだけ ADMIN_EMAIL に送る（31日以上・expiry
   assert.ok(all.includes('（soon）') && all.includes('（soon2）') && all.includes('（gone）') && all.includes('失効済み'));
   assert.ok(!all.includes('（far）') && !all.includes('（noexp）') && !all.includes('（paused）') && !all.includes('（bad）'));
   assert.equal(r.sent, 3); assert.equal(evs().length, 3);
-  assert.ok(logs.some(l => l.includes('[bad]') && l.includes('不正'))); });
+  assert.equal(ctx.getLicenseExpiresAt_('bad'), ''); });   // 不正な日付は空扱い（getLicenseExpiresAt_）→ skipped
 t('同じ日に2回目は重複送信しない', () => {
   const r = ctx.checkLicenseExpiry(); assert.equal(mails.length, 3); assert.equal(r.duplicate, 3); assert.equal(r.sent, 0); assert.equal(evs().length, 3); });
 t('翌日は再送する', () => { setToday('2026-10-21'); ctx.checkLicenseExpiry(); assert.equal(mails.length, 6); assert.equal(evs().length, 6); });

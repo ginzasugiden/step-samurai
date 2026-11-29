@@ -69,6 +69,7 @@ function getOrdersByNumbers_(tenantId, orderNumbers) {
       payload:     JSON.stringify({ orderNumberList: chunkNums, version: 7 }),
       muteHttpExceptions: true,
     });
+    noteRmsAuthResult_(tenantId, detailRes.getResponseCode());   // 認証エラー(401/403)の記録・復旧の解除（license_alerts.gs。throw しない）
     if (detailRes.getResponseCode() !== 200) {
       Logger.log(`getOrdersByNumbers_ error (${chunkNums.length}件): ${detailRes.getContentText()}`);
       return;
@@ -121,6 +122,7 @@ function searchOrderNumbers_(tenantId, dateType, dateFrom, dateTo, progressList)
       payload:     JSON.stringify(searchBody),
       muteHttpExceptions: true,
     });
+    noteRmsAuthResult_(tenantId, res.getResponseCode());   // 認証エラー(401/403)の記録・復旧の解除（license_alerts.gs。throw しない）
     if (res.getResponseCode() !== 200) {
       Logger.log(`searchOrderNumbers_ error (dateType=${dateType}, page=${page}): ${res.getContentText()}`);
       return all; // 途中まで取れた分は返す（fail-closed寄り）

@@ -78,16 +78,24 @@ t('列が足りない旧形式でも review_id フォールバック生成', () 
 console.log('レビューお礼メール 判定');
 t('review_thanks_since 未設定 → 全スキップ(fail-closed)', () => { clearCache(); const p = ctx.collectPendingReviewThanks_('tokyoflower'); assert.equal(p.disabled, 'review_thanks_since_unset'); assert.equal(p.targets.length, 0); });
 t('ensureTenantSettingsKeys_ / ensureTenantTemplateRows_ が新キー・新テンプレを追記', () => { clearCache(); const k = ctx.ensureTenantSettingsKeys_('tokyoflower'); assert.ok(k.includes('review_thanks_since') && k.includes('review_thanks_min_rating')); const tp = ctx.ensureTenantTemplateRows_('tokyoflower'); assert.deepEqual(tp.sort(), ['coupon_v1','follow_v1','review_thanks_v1']); assert.equal(ctx.ensureTenantTemplateRows_('tokyoflower').length, 0); });
-t('since=2026-09-01: 投稿日下限・go_live前・低評価・キャンセルを除外し 1件のみ対象', () => {
+t('段階設定が未保存なら tokyoflower も他店と同じく tiers_unset で 0件（暫定例外は削除済み）', () => {
   ctx.setTenantSettingValueAdmin_('tokyoflower', 'review_thanks_since', '2026-09-01'); clearCache();
+  const p = ctx.collectPendingReviewThanks_('tokyoflower'); assert.equal(p.disabled, 'tiers_unset'); assert.equal(p.targets.length, 0); assert.equal(p.mode, undefined);
+  assert.equal(typeof ctx.isLegacyReviewThanksTenant_, 'undefined'); assert.equal(typeof ctx.LEGACY_REVIEW_THANKS_TENANTS_, 'undefined');
+});
+t('since=2026-09-01（段階設定を migrate 済み・★3以上=tier1）: 投稿日下限・go_live前・低評価(tier2無効)・キャンセルを除外し 1件のみ対象', () => {
+  ctx.migrateTenantTiers_('tokyoflower'); clearCache();
   const p = ctx.collectPendingReviewThanks_('tokyoflower');
   assert.deepEqual(p.targets.map(x => x.order_number), ['240364-20260830-0747401112']);
-  assert.deepEqual(p.skipped.low_rating, ['240364-20260827-0689400977']);          // rating 2 < 3
+  assert.equal(p.mode, 'tiers'); assert.deepEqual(p.skipped.tier_disabled, ['240364-20260827-0689400977']);          // rating 2 は tier2（無効）
   assert.deepEqual(p.skipped.review_before_since, ['240364-20260807-0615846903']);
   assert.deepEqual(p.skipped.before_go_live, ['240364-20260720-0569341814']);         // 発送 7/21 < go_live 8/22
   assert.deepEqual(p.skipped.cancelled, ['240364-20260827-0309500953']);
 });
-t('min_rating=1 にすると低評価も対象になる', () => { ctx.setTenantSettingValueAdmin_('tokyoflower', 'review_thanks_min_rating', '1'); clearCache(); const p = ctx.collectPendingReviewThanks_('tokyoflower'); assert.equal(p.targets.length, 2); ctx.setTenantSettingValueAdmin_('tokyoflower', 'review_thanks_min_rating', '3'); clearCache(); });
+t('tier2 を有効にすると低評価も対象になる（min_rating は参照されない）', () => {
+  ctx.setTenantSettingValueAdmin_('tokyoflower', 'review_thanks_min_rating', '5'); [['tier2_enabled','true'],['tier2_subject','低評価お礼'],['tier2_body','本文']].forEach(kv => ctx.setTenantSettingValueAdmin_('tokyoflower', kv[0], kv[1])); clearCache();
+  const p = ctx.collectPendingReviewThanks_('tokyoflower'); assert.equal(p.targets.length, 2); assert.deepEqual(p.targets.map(x => x.tier_no).sort(), [1, 2]);
+  ctx.setTenantSettingValueAdmin_('tokyoflower', 'tier2_enabled', 'false'); ctx.setTenantSettingValueAdmin_('tokyoflower', 'review_thanks_min_rating', '3'); clearCache(); });
 t('exclude_orders で除外できる', () => { ctx.setTenantSettingValueAdmin_('tokyoflower', 'exclude_orders', '240364-20260830-0747401112'); clearCache(); const p = ctx.collectPendingReviewThanks_('tokyoflower'); assert.equal(p.targets.length, 0); assert.deepEqual(p.skipped.excluded, ['240364-20260830-0747401112']); ctx.setTenantSettingValueAdmin_('tokyoflower', 'exclude_orders', ''); clearCache(); });
 
 console.log('レビューお礼メール 送信');
@@ -110,12 +118,10 @@ t('sendCouponMail の recordType オプション（coupon_test）', () => {
 });
 t('TEST_MAIL_TO が空なら宛先は差し替えられない', () => assert.equal(ctx.resolveRecipient_('x@pc.fw.rakuten.ne.jp'), 'x@pc.fw.rakuten.ne.jp'));
 
-t('tokyoflower の暫定例外は段階設定が無い時だけ: 保存済みなら新方式（min_rating は無視）、空に戻せば従来方式', () => {
-  clearCache(); assert.equal(ctx.collectPendingReviewThanks_('tokyoflower').mode, 'legacy');
-  [['review_tier_count','1'],['tier1_enabled','true'],['tier1_subject','件名'],['tier1_body','本文']].forEach(kv => ctx.setTenantSettingValueAdmin_('tokyoflower', kv[0], kv[1])); clearCache();
-  assert.equal(ctx.collectPendingReviewThanks_('tokyoflower').mode, 'tiers');
+t('段階設定を空に戻すと tokyoflower も tiers_unset（従来方式へは戻らない）', () => {
+  clearCache(); assert.equal(ctx.collectPendingReviewThanks_('tokyoflower').mode, 'tiers');
   ctx.setTenantSettingValueAdmin_('tokyoflower', 'review_tier_count', ''); clearCache();
-  assert.equal(ctx.collectPendingReviewThanks_('tokyoflower').mode, 'legacy');
+  const p = ctx.collectPendingReviewThanks_('tokyoflower'); assert.equal(p.disabled, 'tiers_unset'); assert.equal(p.targets.length, 0);
 });
 
-console.log(`\n${pass} passed${process.exitCode ? ' (with failures)' : ''}`);
+

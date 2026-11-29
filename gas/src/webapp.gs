@@ -65,7 +65,8 @@ function handleTenantAction_(req) {
   try {
     switch (req.action) {
       case 'get_settings':
-        return jsonResponse_({ ok: true, settings: getTenantSettingsRaw_(tenantId) || [] });
+        // 旧キー（STORE_READONLY_SETTING_KEYS_）はシートの値に関わらず編集不可として返す（シートは変えない）
+        return jsonResponse_({ ok: true, settings: (getTenantSettingsRaw_(tenantId) || []).map(r => STORE_READONLY_SETTING_KEYS_.indexOf(r.key) >= 0 ? Object.assign({}, r, { editable_by_tenant: false }) : r) });
 
       case 'update_setting':
         return handleUpdateSetting_(tenantId, payload);
@@ -146,6 +147,13 @@ function handleTenantAction_(req) {
         const issued = activeExtTokenIssuedMap_()[tenantId] || '';
         return jsonResponse_(Object.assign({ ok: true, has_ext: !!issued }, getSyncStatus_(tenantId, Date.now(), issued)));
       }
+
+      // ----- 楽天APIライセンスキーの期限（license_alerts.gs）。tenantId はトークンから解決したものだけ -----
+      case 'get_license_status':
+        return jsonResponse_(Object.assign({ ok: true }, getLicenseStatus_(tenantId)));
+
+      case 'set_license_expiry':
+        return jsonResponse_(setLicenseExpiresAt_(tenantId, String(payload.license_expires_at === undefined || payload.license_expires_at === null ? '' : payload.license_expires_at)));
 
       default:
         return jsonResponse_({ ok: false, error: 'unknown_action' });

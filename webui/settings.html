@@ -49,6 +49,7 @@
       <button type="button" class="tab-btn active" data-tab="follow" role="tab">フォローメール</button>
       <button type="button" class="tab-btn" data-tab="review" role="tab">レビューお礼</button>
       <button type="button" class="tab-btn" data-tab="sync" role="tab">取り込み状況</button>
+      <button type="button" class="tab-btn" data-tab="license" role="tab">楽天APIキーの期限</button>
     </nav>
 
     <!-- フォローメール -->
@@ -106,6 +107,26 @@
         <li>Chrome の右上の拡張機能アイコン「ステップ侍 レビュー取込」から「今すぐ取り込む」を押します。</li>
       </ol>
       <p class="hint">自動取り込みは、Chrome が起動していて、RMS にログインしている間に3時間ごとに動きます。ログイン情報はステップ侍・拡張機能には保存されません。</p>
+    </section>
+
+    <!-- 楽天APIキーの期限 -->
+    <section id="tab-license" class="tab-panel">
+      <h2>楽天APIキーの期限</h2>
+      <div id="license-card" class="sync-card"></div>
+      <p class="hint">楽天の WEB API サービスの licenseKey には有効期限があります。期限が切れると、受注の取り込みとフォローメール・レビューお礼メールが止まります。</p>
+      <label for="l-date">有効期限</label>
+      <input id="l-date" type="date">
+      <p class="hint">RMS の「WEB APIサービス」の画面に表示されている有効期限の日付を入力してください。期限の14日前から、このページの上部とメールでお知らせします。</p>
+      <div class="row">
+        <button type="button" id="l-save">保存</button>
+      </div>
+      <p id="l-msg" class="msg" role="status"></p>
+      <h3>期限が近いとき・切れたときの対処</h3>
+      <ol class="steps">
+        <li>楽天 RMS →「店舗様向け情報・サービス」→「WEB APIサービス」で licenseKey を再発行します。</li>
+        <li>ステップ侍の管理画面の「認証情報」で serviceSecret と新しい licenseKey を入力し、「接続テストして更新」を押します。</li>
+        <li>新しい有効期限を、このページの「有効期限」に入力して保存します。</li>
+      </ol>
     </section>
   </main>
 </div>

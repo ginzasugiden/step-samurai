@@ -40,6 +40,8 @@ Object.assign(ctx, { UrlFetchApp, MailApp, CacheService, PropertiesService: { ge
 ctx.Utilities = Object.assign({}, Utilities, { computeDigest: (a, s) => [...crypto.createHash('sha256').update(s, 'utf8').digest()].map(b => (b > 127 ? b - 256 : b)), DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, formatDate: (d, tz, f) => fmtJst(d, f) });
 vm.createContext(ctx);
 ['crypto_store.gs', 'tenant.gs', 'billing.gs', 'apply.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
+// 受付締切（2026-11-24）を過ぎても受付中の挙動を検証できるよう、vm 内の現在時刻を締切前に固定する（締切判定そのものは境界テストで別途確認）
+vm.runInContext("Date.now = function () { return new Date('2026-11-20T12:00:00+09:00').getTime(); };", ctx);
 let pass = 0; const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { console.log('  FAIL ' + n + '\n       ' + e.message); process.exitCode = 1; } };
 const tabs = () => books.MASTER.sheets;
 const plain = o => JSON.parse(JSON.stringify(o));

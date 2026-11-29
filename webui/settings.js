@@ -53,8 +53,9 @@
       $('login-screen').hidden = true; $('app-screen').hidden = false;
       renderAll();
       window.ssStoreInit(callApi, { onTerms: function (agreed) { if (agreed) refresh(); } });
-      loadSync();
+      loadSync(); loadLicense();
       if (location.hash === '#sync') selectTab('sync');
+      if (location.hash === '#license') selectTab('license');
     } catch (e) {
       showLoginError('通信エラー: ' + e.message + '（APIのURLが正しいか確認してください）'); state.token = '';
     } finally { lb.disabled = false; }
@@ -76,6 +77,7 @@
   $('logout-btn').addEventListener('click', function () {
     state.apiUrl = ''; state.token = ''; state.data = null; $('api-url').value = ''; $('api-token').value = ''; $('password').value = '';
     var b = document.getElementById('ss-sync-banner'); if (b) b.remove();
+    var lb = document.getElementById('ss-license-banner'); if (lb) lb.remove();
     $('app-screen').hidden = true; $('login-screen').hidden = false;
   });
 
@@ -268,6 +270,32 @@
       if (s.over_48h) card.appendChild(el('div', 'msg err', '警告：48時間を超えて取り込めていません。下の手順をお試しください。'));
     } catch (e) { /* 状態が出せなくても他は使える */ }
   }
+
+  // ===== 楽天APIキーの期限 =====
+  var LSTATE = { auth_error: '要対応：楽天APIの認証に失敗しています', expired: '要対応：有効期限が切れています', warn: '要対応：有効期限が近づいています', ok: '期限に余裕があります', unknown: '有効期限が未登録です' };
+  ERR.invalid_date = '日付は実在する年月日で入力してください。'; ERR.save_failed = '保存に失敗しました。時間をおいてもう一度お試しください。';
+  async function loadLicense() {
+    try {
+      var s = await callApi('get_license_status', {});
+      var card = $('license-card'); card.textContent = '';
+      if (!s.ok) { card.appendChild(el('p', null, '状態を取得できませんでした。')); return; }
+      card.className = 'sync-card ' + (s.banner ? 'bad' : (s.state === 'ok' ? 'ok' : ''));
+      card.appendChild(el('div', 'big', LSTATE[s.state] || '状態を確認できません'));
+      card.appendChild(el('div', null, '有効期限: ' + (s.expires_at || '未登録')));
+      if (s.days_left !== null && s.days_left !== undefined) card.appendChild(el('div', null, s.days_left >= 0 ? '残り: ' + s.days_left + '日' : '期限から ' + (-s.days_left) + '日が過ぎています'));
+      if (s.auth_error_since) card.appendChild(el('div', 'msg err', '楽天APIの認証エラーが続いています（' + s.auth_error_since + ' から）。新しい licenseKey を「認証情報」で登録してください。'));
+      $('l-date').value = s.expires_at || '';
+    } catch (e) { /* 状態が出せなくても他は使える */ }
+  }
+  $('l-save').addEventListener('click', async function () {
+    try {
+      var r = await callApi('set_license_expiry', { license_expires_at: $('l-date').value });
+      if (!r.ok) { setMsg('l-msg', errText(r), false); return; }
+      setMsg('l-msg', r.license_expires_at ? '保存しました。' : '期限の登録を削除しました。', true);
+      loadLicense();
+      if (window.ssStoreInit) window.ssStoreInit(callApi, { skipTerms: true });   // 上部の帯も更新する
+    } catch (e) { netErr('l-msg')(e); }
+  });
 
   function renderAll() { renderVars(); renderFollow(); renderReview(); }
   if (location.hash === '#sync') { /* ログイン後に切り替える */ }

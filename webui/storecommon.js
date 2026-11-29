@@ -26,6 +26,23 @@
     document.body.insertBefore(bar, document.body.firstChild);
   }
 
+  // 楽天APIのライセンスキー（期限・認証エラー）の帯。ss-sync-banner と同じクラスで、両方出るときは縦に並ぶ
+  function licenseText(s) {
+    if (s.state === 'auth_error') return '楽天APIの認証に失敗しています。受注の取り込みが止まっています。';
+    if (s.state === 'expired') return '楽天APIのライセンスキーの有効期限が切れています。';
+    return '楽天APIのライセンスキーの有効期限まであと' + s.days_left + '日です（' + s.expires_at + '）。';
+  }
+  function showLicenseBanner(s) {
+    var old = document.getElementById('ss-license-banner'); if (old) old.remove();
+    if (!s || !s.ok || !s.banner) return;
+    var bar = el('div', 'ss-sync-banner'); bar.id = 'ss-license-banner'; bar.setAttribute('role', 'alert');
+    bar.appendChild(el('strong', null, licenseText(s)));
+    bar.appendChild(document.createTextNode(' '));
+    var a = el('a', null, '対処方法を見る'); a.href = 'settings.html#license'; a.setAttribute('data-ss-link', 'license');
+    bar.appendChild(a);
+    document.body.insertBefore(bar, document.body.firstChild);
+  }
+
   function termsModal(callApi, onDone) {
     var wrap = el('div', 'ss-modal'); wrap.id = 'ss-terms-modal'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true');
     var box = el('div', 'ss-modal-box');
@@ -55,6 +72,7 @@
     opts = opts || {};
     var tasks = [];
     tasks.push(callApi('get_sync_status', {}).then(showSyncBanner).catch(function () { /* 帯が出せなくても他に影響させない */ }));
+    tasks.push(callApi('get_license_status', {}).then(showLicenseBanner).catch(function () { }));
     if (!opts.skipTerms) {
       tasks.push(callApi('get_store_settings', {}).then(function (r) {
         if (r && r.ok && r.terms && !r.terms.coupon_ok) termsModal(callApi, function (agreed) { if (opts.onTerms) opts.onTerms(agreed); });
@@ -63,4 +81,5 @@
     return Promise.all(tasks);
   };
   window.ssShowSyncBanner = showSyncBanner;
+  window.ssShowLicenseBanner = showLicenseBanner;
 })();

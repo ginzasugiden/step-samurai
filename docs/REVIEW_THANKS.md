@@ -27,7 +27,7 @@ tokyoflower は ECOS 経由（`ingest_reviews`。後述）。
 |---|---|---|
 | 1 | `settings.review_thanks_since` が設定済み | 未設定＝送らない（過去レビューへの一斉送信防止） |
 | 2 | レビューの最新投稿日 ≧ `review_thanks_since` | |
-| 3 | レビューの最低評価 ≧ `settings.review_thanks_min_rating`（既定3） | 低評価はログに出して個別対応 |
+| 3 | ★段階の設定（メール設定画面）が保存済みで、レビューの最低評価が入る段階が有効 | 未保存＝全店舗で送らない。旧 `review_thanks_min_rating` は 2026-11-30 から参考表示のみ（移行時に区切りへ写す用途だけ） |
 | 4 | `status ≠ cancelled`、`ship_date` あり、`ship_date ≧ go_live_date` | |
 | 5 | `exclude_orders` に含まれない | |
 | 6 | `sends` に `type='review_thanks'` の成功行が無い | |
@@ -130,7 +130,6 @@ ECOS 側でレビューが削除された（非表示化された）場合は `d
   復旧後に `runPipeline` 側を有効化するかは店舗判断（管理画面のテンプレ編集で変更可）。
 - **CSV アップロード運用（拡張機能を入れられない店舗向け。週1回を推奨。お礼メールを早く送りたい場合はより高頻度でも可）**: RMS「レビューチェックツール」で CSV をダウンロード → 管理画面「レビューCSVの取込」で「内容を確認」→「取り込む」。
   取込後は毎時の `runHourlyFollowPipeline` が条件を満たす注文へ自動でお礼メールを送る（手動送信は不要）。
-- **低評価の扱い**: 評価が `review_thanks_min_rating`（既定3）未満のレビューは自動送信せず、GAS の実行ログに
-  「低評価(<N)のため自動送信しない注文」として注文番号が出る。店舗が内容を読んで個別に対応する。
+- **低評価の扱い**: 低評価が入る段階を「送らない」にしておくと自動送信されない（集計は実行ログの skipped の `tier_disabled`）。店舗が内容を読んで個別に対応する。
 - **稼働開始**: tokyoflower は `review_thanks_since=2026-09-07` で 2026-09-07 に稼働開始（`review_thanks_min_rating=3`）。
   それ以前に投稿されたレビューには送らない。

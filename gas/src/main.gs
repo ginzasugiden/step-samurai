@@ -212,6 +212,7 @@ function runMonthlyReport() {
 // 日次実行：ライセンスキー失効チェック
 function runLicenseCheck() {
   checkLicenseExpiry();
+  try { processLicenseAlerts_(); } catch (e) { Logger.log(`processLicenseAlerts_ error: ${e.message}`); }   // 店舗向けの段階警告（license_alerts.gs）
 }
 
 /**

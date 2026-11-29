@@ -134,11 +134,15 @@ function getTenantSettingValue_(tenantId, key) {
   return row ? row.value : null;
 }
 
+/** 店舗画面（update_setting / get_settings）では編集不可にするキー（旧方式の参考表示のみ。管理者用 setTenantSettingValueAdmin_ は従来どおり書ける） */
+const STORE_READONLY_SETTING_KEYS_ = ['review_thanks_min_rating'];
+
 /**
  * settings タブの1行を更新する（WebAPI update_setting から呼ばれる）。
  * editable_by_tenant=TRUE の行のみ書き込み可。
  */
 function setTenantSettingValue_(tenantId, key, value) {
+  if (STORE_READONLY_SETTING_KEYS_.indexOf(key) >= 0) return { ok: false, error: 'not_editable' };   // シートの editable_by_tenant が TRUE でも店舗からは書かせない
   const ss    = getTenantSpreadsheet(tenantId);
   const sheet = ss.getSheetByName('settings');
   if (!sheet) return { ok: false, error: 'settings_sheet_missing' };
@@ -527,7 +531,8 @@ const TENANT_SETTING_DEFS_ = [
   { key: 'shop_signature_override', value: '', description: 'メール署名を上書きする場合に記入（空なら店舗名＋問い合わせURLを自動生成）', editable: 'TRUE',
     defaultFor: t => t === LEGACY_GLOBAL_FALLBACK_TENANT_ ? (PropertiesService.getScriptProperties().getProperty('SHOP_SIGNATURE__OVERRIDE') || '') : '' },
   { key: 'review_thanks_since', value: '', description: 'レビューお礼メールの対象とするレビュー投稿日の下限(yyyy-MM-dd)。未設定なら送らない（過去レビューへの一斉送信を防ぐ）', editable: 'FALSE' },
-  { key: 'review_thanks_min_rating', value: '3', description: 'レビューお礼メールを自動送信する最低評価（星）。これ未満の低評価は自動送信せずログに残す（個別対応推奨）', editable: 'TRUE' },
+  { key: 'review_thanks_min_rating', value: '3', description: '（旧方式・参考表示のみ）★の区切りはメール設定画面（settings.html）のレビューお礼で編集します', editable: 'FALSE' },
+  { key: 'license_expires_at', value: '', description: '楽天APIライセンスキーの有効期限(yyyy-MM-dd)。api_key シート運用の旧店舗用（rms を登録済みの店舗は tenant_secrets の meta に保存）', editable: 'FALSE' },
   { key: 'coupon_enabled', value: 'false', description: 'クーポン自動発行を有効にするか。true のテナントだけ発行する（未設定・false は発行しない＝fail-closed）', editable: 'FALSE' },
   { key: 'max_sends_per_run', value: '', description: '1回（毎時）の実行で送るメールの上限件数。空なら既定50。上限に達した分は次回以降に回る', editable: 'FALSE' },
   { key: 'review_ingest_enabled', value: 'false', description: 'ECOS からのレビュー自動取込（Webhook ingest_reviews）を受け付けるか。false の間は受信を拒否する（fail-closed）', editable: 'FALSE' },

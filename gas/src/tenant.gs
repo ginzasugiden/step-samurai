@@ -294,8 +294,7 @@ function checkLicenseExpiry() {
     try {
       let expiryStr;
       try {
-        const m = getTenantSecretMeta_(t.tenant_id, 'rms');
-        expiryStr = m ? m.meta.expiry : getApiKeyRow_(t.tenant_id).get('expiry');
+        expiryStr = getLicenseExpiresAt_(t.tenant_id);   // license_alerts.gs（meta.license_expires_at → meta.expiry → settings → api_key の順）
       } catch(e) {
         Logger.log(`失効チェックスキップ [${t.tenant_id}]: ${e.message}`);
         res.skipped++; return;

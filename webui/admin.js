@@ -57,7 +57,7 @@ $('login-btn').addEventListener('click', async () => {
   try {
     const r = await callApi('list_tenants');
     if (!r.ok) { $('login-error').textContent = 'ログイン失敗: ' + r.error; $('login-error').hidden = false; state.token = ''; return; }
-    state.tenants = r.tenants; renderTenants(); loadSystem(); loadSyncProblems();
+    state.tenants = r.tenants; renderTenants(); loadSystem(); loadSyncProblems(); loadLicenseProblems();
     $('login-screen').hidden = true; $('app-screen').hidden = false;
   } catch (e) { $('login-error').textContent = '通信エラー: ' + e.message; $('login-error').hidden = false; }
   finally { busy($('login-btn'), false, 'ログイン'); hideOverlay(); }
@@ -79,9 +79,24 @@ async function loadSyncProblems() {
     $('sync-problems-card').hidden = r.problems.length === 0;
   } catch (e) { /* 一覧が出せなくても他の画面に影響させない */ }
 }
+const LICENSE_CAUSE = { auth_error: '認証エラー', expired: '期限切れ', warn: '期限が近い' };
+async function loadLicenseProblems() {
+  try {
+    const r = await callApi('list_license_problems'); if (!r.ok) return;
+    const tb = document.querySelector('#license-problems-table tbody'); tb.textContent = '';
+    r.problems.forEach(p => {
+      const tr = document.createElement('tr');
+      const days = p.days_left === null || p.days_left === undefined ? '—' : (p.days_left < 0 ? Math.abs(p.days_left) + '日超過' : 'あと' + p.days_left + '日');
+      [p.tenant_id, p.shop_name, (LICENSE_CAUSE[p.cause] || p.cause) + (p.auth_error_since ? '（' + p.auth_error_since + '〜）' : ''), p.expires_at || '未登録', days].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+      if (p.cause === 'auth_error' || p.cause === 'expired') tr.style.background = '#fdecea';
+      tb.appendChild(tr);
+    });
+    $('license-problems-card').hidden = r.problems.length === 0;
+  } catch (e) { /* 一覧が出せなくても他の画面に影響させない */ }
+}
 async function reloadTenants() {
   const r = await callApi('list_tenants'); if (r.ok) { state.tenants = r.tenants; renderTenants(); }
-  loadSyncProblems();
+  loadSyncProblems(); loadLicenseProblems();
   loadSystem();
   if (state.current) selectTenant(state.current.tenant_id);
 }

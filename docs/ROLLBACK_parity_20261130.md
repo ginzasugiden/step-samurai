@@ -28,10 +28,11 @@ clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1EUtC8oXGpF
 
 ## PHASE 1（メール施策の同等化）
 
-タグ: 
-- 追加されたもの: settings キー（ /  /  /  /  / ）、sends の type  、画面   。列の追加は無い。
+タグ: `backup/pre-phase1-20261130`
+
+- 追加されたもの: settings キー（`exclude_item_codes` / `follow_min_amount` / `follow_repeat_suppress_days` / `follow_step2_*` / `follow_step3_*` / `follow_steps_since`）、sends の type `follow2` `follow3`、画面 `webui/flyer.html` `webui/orderlist.js` `webui/lib/qr.js`。列の追加は無い。
 - 設定だけで止める:
-  - 2通目・3通目: メール設定画面のフォローメールで「2通目を送る」「3通目を送る」のチェックを外して保存（＝ を false）。運営が止めるなら  を空にする（空の間は2通目以降を一切送らない）。
+  - 2通目・3通目: メール設定画面のフォローメールで「2通目を送る」「3通目を送る」のチェックを外して保存（＝`follow_step2_enabled` を false）。運営が止めるなら `follow_steps_since` を空にする（空の間は2通目以降を一切送らない）。
   - 送信除外: 3つの欄を空にして保存すると従来と同じ対象に戻る。
-  - : 文面から変数を消す。古いコードに戻した場合、文面に残った  はそのまま文字として送られるので、**コードを戻す前に文面から消すこと**。
-- コードを戻した後も、sends に残った  /  の行は古いコードでは無視される（1通目の重複判定は type が  の行だけを見る）。
+  - `{{order_history_url}}`: 文面から変数を消す。古いコードに戻した場合、文面に残った `{{order_history_url}}` はそのまま文字として送られるので、**コードを戻す前に文面から消すこと**。
+- コードを戻した後も、sends に残った `follow2` / `follow3` の行は古いコードでは無視される（1通目の重複判定は type が `follow` の行だけを見る）。

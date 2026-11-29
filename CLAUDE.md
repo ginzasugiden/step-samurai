@@ -86,9 +86,10 @@ cd gas && clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1
 - `tests/apply_tests.js` は vm 内の現在時刻を応募締切前に固定している（実時刻に依存させない）。
 
 **PHASE 1（@31）メール施策**
-- 変数 （）: 注文月の楽天購入履歴 。注文日が不明ならトップURL。形式は楽天の公式仕様ではない（根拠は docs/SETTINGS.md）。
-- 店舗画面「受注・レビュー一覧」（ / ）: 注文番号と日付・★・送信日時だけを返す。購入者名・メール・buyer_key は読まない・返さない。CSV はブラウザ側（）で作る。
-- analytics の （月別のフォロー送信数・レビュー件数・投稿率・平均★・★分布・お礼送信数）。投稿率は「同じ月のレビュー件数÷フォロー送信数」で、既存の5分キャッシュに載る。
-- 送信除外（フォローメールだけに効く。レビューお礼には効かない）: （注文の1つ目の商品の管理番号で判定）/  / 。3つとも空なら従来と同じ対象。
-- フォロー2通目・3通目（ 、sends の type は  ）: 既定オフ。（初めて有効にした日が自動で入る）より前に発送した注文には送らない＝未設定なら一切送らない。レビュー済みの注文には送らない。前の通から24時間は次の通を送らない。上限  は1〜3通目の合計。
-- 同梱チラシ : QR は自前実装 （外部ライブラリ・CDN なし）。変更したら  で OpenCV の復号確認をする（Python の cv2 が必要）。
+- 変数 `{{order_history_url}}`（`buildOrderHistoryUrl_`）: 注文月の楽天購入履歴 `https://order.my.rakuten.co.jp/purchase-history/order-list?order_year=YYYY&order_month=MM`。注文日が不明ならトップURL。形式は楽天の公式仕様ではない（根拠は docs/SETTINGS.md）。
+- 店舗画面「受注・レビュー一覧」（`list_orders_reviews` / `order_list.gs`）: 注文番号と日付・★・送信日時だけを返す。購入者名・メール・buyer_key は読まない・返さない。CSV はブラウザ側（`webui/orderlist.js`）で作る。
+- analytics の `review_program`（月別のフォロー送信数・レビュー件数・投稿率・平均★・★分布・お礼送信数）。投稿率は「同じ月のレビュー件数÷フォロー送信数」で、既存の5分キャッシュに載る。
+- 送信除外（フォローメールだけに効く。レビューお礼には効かない）: `exclude_item_codes`（注文の1つ目の商品の管理番号で判定）/ `follow_min_amount` / `follow_repeat_suppress_days`。3つとも空なら従来と同じ対象。
+- フォロー2通目・3通目（`follow_step2_*` `follow_step3_*`、sends の type は `follow2` `follow3`）: 既定オフ。`follow_steps_since`（初めて有効にした日が自動で入る）より前に発送した注文には送らない＝未設定なら一切送らない。レビュー済みの注文には送らない。前の通から24時間は次の通を送らない。上限 `max_sends_per_run` は1〜3通目の合計。
+- 同梱チラシ `webui/flyer.html`: QR は自前実装 `webui/lib/qr.js`（外部ライブラリ・CDN なし）。変更したら `node tools/qr_verify.js <出力先>` で OpenCV の復号確認をする（Python の cv2 が必要）。
+- 資料（.md）にバッククォートを含む文を足すときは Edit / Write ツールを使う（シェル経由だとコード表記が消える）。

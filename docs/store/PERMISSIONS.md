@@ -1,13 +1,13 @@
-# 権限の正当化（審査用・ステップ侍 レビュー取込 v1.0.0）
+# 権限の正当化（審査用・ステップ侍 レビュー取込 v1.1.0）
 
-`extension/manifest.json` の宣言と一致。ここに無い権限は宣言していない（`tabs` / `scripting` / `cookies` / `webRequest` / `notifications` / 任意ホストは不使用）。
+`extension/manifest.json`（v1.1.0）の宣言と一致。ここに無い権限は宣言していない（`tabs` / `scripting` / `cookies` / `webRequest` / 任意ホストは不使用。`notifications` は v1.1.0 で追加、末尾の節を参照）。
 
 ## permissions
 
 | 権限 | 用途（審査フォームに貼る文面） |
 |---|---|
 | `storage` | 店舗の連携トークン、前回の同期日時、状態コード、自動同期を試行した日付、同期中フラグを、この端末のブラウザ（`chrome.storage.local`）に保存するため。レビューのデータは保存しない。`chrome.storage.sync` は使わない。 |
-| `alarms` | 1日1回、前回の同期から日数が経っていないか確認し、ツールバーのバッジで知らせるため。バックグラウンドで楽天 RMS を開くことはしない。 |
+| `alarms` | 3時間ごとの自動取り込みと、Chrome 起動時の取り込みを予約するため。バックグラウンドで楽天 RMS のタブを開くことはしない（ログイン済みのセッションで CSV を取得するだけ）。 |
 
 ## host_permissions
 
@@ -36,10 +36,10 @@
 | `cookies` | Cookie を読まない。RMS への取得はブラウザが同一オリジンで自動的に付ける。 |
 | `webRequest` | 通信を監視・改変しない。 |
 
-## v1.1.0 で追加した権限（既存の公開版 v1.0.0 との差分）
+## v1.1.0 で追加した権限（v1.1.0 は公開済み。v1.0.0 との差分の記録）
 | 権限 | 追加 | 用途 |
 |---|---|---|
-| `alarms` | （v1.0.0 から既にあり） | 3時間ごとの自動取り込み（chrome.alarms）。 |
+| `alarms` | （v1.0.0 から既にあり。用途は v1.1.0 で変更） | 3時間ごとの自動取り込みと Chrome 起動時の取り込みの予約（chrome.alarms）。v1.0.0 では「1日1回の確認とバッジ表示」だった。 |
 | `notifications` | **新規** | 「RMSにログインしてください」「取り込みを再開しました」のデスクトップ通知。**更新時に Chrome が権限の確認を表示します**（ユーザーが承認するまで更新が保留される場合があります）。 |
 | host_permissions | 変更なし | 3つのまま（review.rms.rakuten.co.jp / script.google.com / script.googleusercontent.com）。 |
 

@@ -74,6 +74,10 @@ async function loadSyncProblems() {
       const tr = document.createElement('tr');
       [p.tenant_id, p.shop_name, SYNC_CAUSE[p.cause] || p.cause, Math.floor(p.elapsed_hours) + '時間' + (p.over_48h ? '（48時間超）' : ''), p.last_review_sync_at || '—'].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
       if (p.over_48h) tr.style.background = '#fdecea';
+      if (p.store_mail_stopped) {
+        const note = document.createElement('div'); note.className = 'hint'; note.textContent = '店舗宛ての自動メールは停止（14日経過）';
+        tr.children[3].appendChild(note);
+      }
       tb.appendChild(tr);
     });
     $('sync-problems-card').hidden = r.problems.length === 0;

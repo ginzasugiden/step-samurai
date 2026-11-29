@@ -48,7 +48,8 @@
   function isSyncing(s, now) { return !!s.syncingSince && now - s.syncingSince < config.SYNC_TIMEOUT_MS; }
   function isStale(s, now) { return !s.lastSyncAt || now - s.lastSyncAt > config.STALE_MS; }
 
-  /** 同期の開始許可。auto の場合は今日（JST）の試行日を記録する（成否にかかわらず1日1回）。 */
+  /** 同期の開始許可。auto の場合は今日（JST）の試行日を記録する（成否にかかわらず1日1回）。
+   *  v1.1.0 では background.js が auto=false で呼ぶため、この制限は使われていない（3時間ごとのアラームは制限なし）。 */
   async function beginSync(store, now, auto) {
     var s = normalize(await store.get());
     if (!s.token) return { ok: false, reason: 'no_token' };

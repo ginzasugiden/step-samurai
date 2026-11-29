@@ -1,4 +1,4 @@
-// node tests/extension_send_tests.js — 拡張の送信オーケストレーション・状態遷移・自動同期（1日1回）・バッジ。値はすべて架空。
+// node tests/extension_send_tests.js — 拡張の送信オーケストレーション・状態遷移・beginSync の auto=true（1日1回・v1.1.0 では未使用の経路）・バッジ。値はすべて架空。
 const assert = require('assert'), path = require('path');
 const L = p => require(path.join(__dirname, '..', 'extension', 'lib', p));
 const sender = L('sender'), state = L('state'), config = L('config');
@@ -70,7 +70,7 @@ t('再試行の途中で成功すれば続行する', async () => {
   assert.ok(r.ok); assert.equal(d.calls.length, 3);
 });
 
-t('自動同期は1日1回まで（成功・失敗にかかわらず JST 日付で記録）、手動は無制限', async () => {
+t('beginSync の auto=true は1日1回（v1.1.0 では未使用の経路。成功・失敗にかかわらず JST 日付で記録）、手動（auto=false）は無制限', async () => {
   const store = mkStore({ token: TOKEN });
   const morning = jst(2026, 10, 24, 9), evening = jst(2026, 10, 24, 23, 59), nextDay = jst(2026, 10, 25, 0, 1);
   let b = await state.beginSync(store, morning, true); assert.ok(b.ok);

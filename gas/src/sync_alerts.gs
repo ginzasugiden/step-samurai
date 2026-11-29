@@ -8,13 +8,20 @@
  * 保存先（テナントの settings タブ）: last_review_sync_at / ext_status / ext_status_at / ext_version / ext_problem_since
  * 送信記録: マスターの sync_alerts タブ（tenant_id, episode_since, stage, sent_at ... で同じ段階の重複送信を防ぐ）
  *
- * メール段階（要対応が続く間）: 初回 → 24時間 → 48時間（店舗＋運営）→ 以降は1日1回。正常に戻ったら段階をリセットする。
+ * メール段階（要対応が続く間・問題発生＝ext_problem_since からの経過で判定）:
+ *   14日まで（SYNC_ALERT_STORE_MAX_DAYS_）: 初回 → 24時間 → 48時間（店舗＋運営）→ 以降は1日1回（店舗宛て）。
+ *   14日を超えたら: 店舗宛ては一切送らない（未送信の段階が残っていても送らない）。運営（ADMIN_EMAIL）宛てだけを
+ *     7日ごと（SYNC_ALERT_ADMIN_INTERVAL_DAYS_）に1通（段階名 admin_week:<k>）。
+ *   正常に戻ったら段階をリセットする（再発は新しい起点で初回から）。
+ * 対象は status=active かつ有効な ext_review トークンがある店舗だけ（setup / paused / disabled・トークン失効済みには店舗宛ても運営宛ても送らない）。
  * 判定は毎時の runHourlyFollowPipeline の最後に processSyncAlerts_ を try/catch 付きで呼ぶ（既存の流れは変えない）。
  */
 
 const SYNC_BANNER_HOURS_ = 6;      // 店舗画面に赤い帯を出す（最終成功からの経過時間）
 const SYNC_STALE_HOURS_ = 48;      // 拡張のアイコンの「48h」・運営通知の基準
 const SYNC_NEVER_REPORTED_HOURS_ = 24;
+const SYNC_ALERT_STORE_MAX_DAYS_ = 14;          // 店舗宛ての自動メールを送る上限（問題発生からの日数。14日ちょうどまでは送る）
+const SYNC_ALERT_ADMIN_INTERVAL_DAYS_ = 7;      // 上限を過ぎた後の運営宛ての間隔（日）
 const SYNC_ALERTS_SHEET_ = 'sync_alerts';
 const SYNC_ALERTS_HEADER_ = ['id', 'tenant_id', 'episode_since', 'stage', 'sent_at', 'cause', 'elapsed_hours', 'to'];
 const EXT_STATUSES_ = ['ok', 'not_logged_in', 'failed'];
@@ -45,6 +52,25 @@ function nextAlertStage_(elapsedHours, sent, today) {
   // 48h を送った日は 'daily:<その日>' も送信済みとして記録するので、同じ日に重ねて送らない
   if (has('48h') && !has('daily:' + today)) return { stage: 'daily:' + today, skipped: [] };
   return null;
+}
+
+/**
+ * 1店舗1回の実行で送るものを決める（純粋関数）。cause は 'never' なら案内1通だけ。
+ * 経過が上限日数以内（<= 14日）: store に nextAlertStage_ の結果（admin は null。48h の運営宛ては店舗宛ての送信処理の中で）。
+ * 上限を超えたら（> 14日）: store は null（未送信の段階が残っていても送らない）。admin に 'admin_week:<k>'（未送信のときだけ）。
+ *   k = ceil((経過 - 14日) / 7日) - 1 … 14日を超えた直後が 0、21日ちょうどまでは 0、21日を超えると 1、28日を超えると 2。
+ * 戻り値: { store: 段階名|null, storeSkipped: [...], admin: 段階名|null }
+ */
+function planSyncAlert_(elapsedHours, sent, today, cause) {
+  const limitH = SYNC_ALERT_STORE_MAX_DAYS_ * 24;
+  if (elapsedHours > limitH) {
+    const k = Math.max(0, Math.ceil((elapsedHours - limitH) / (SYNC_ALERT_ADMIN_INTERVAL_DAYS_ * 24)) - 1);
+    const stage = 'admin_week:' + k;
+    return { store: null, storeSkipped: [], admin: sent.indexOf(stage) >= 0 ? null : stage };
+  }
+  if (cause === 'never') return { store: sent.indexOf('never') >= 0 ? null : 'never', storeSkipped: [], admin: null };
+  const n = nextAlertStage_(elapsedHours, sent, today);
+  return { store: n ? n.stage : null, storeSkipped: n ? n.skipped : [], admin: null };
 }
 
 // ===== 状態の記録 =====
@@ -138,7 +164,7 @@ function listSyncProblems_(nowMs) {
     if (!isNaN(since)) elapsed = (nowMs - since) / 3600000;
     else if (s.age_hours !== null) elapsed = s.age_hours;
     else { const im = parseJstMs_(issued[t.tenant_id]); elapsed = isNaN(im) ? 0 : (nowMs - im) / 3600000; }
-    out.push({ tenant_id: t.tenant_id, shop_name: t.shop_name, cause: s.cause, status: s.status, last_review_sync_at: s.last_review_sync_at, elapsed_hours: Math.round(elapsed * 10) / 10, over_48h: elapsed >= SYNC_STALE_HOURS_ });
+    out.push({ tenant_id: t.tenant_id, shop_name: t.shop_name, cause: s.cause, status: s.status, last_review_sync_at: s.last_review_sync_at, elapsed_hours: Math.round(elapsed * 10) / 10, over_48h: elapsed >= SYNC_STALE_HOURS_, store_mail_stopped: elapsed > SYNC_ALERT_STORE_MAX_DAYS_ * 24 });
   });
   out.sort((a, b) => b.elapsed_hours - a.elapsed_hours);
   return out;
@@ -168,6 +194,23 @@ function buildSyncAlertMail_(tenant, stage, cause, elapsedHours) {
   return { subject: `【要対応】ステップ侍：レビューの自動取り込みが止まっています（${tenant.shop_name}）`, body: lines.join('\n') };
 }
 
+/** 14日を超えた後の運営宛て（週1回）。店舗名・店舗ID・原因・経過日数・起点のみ。秘密値・購入者情報は入れない */
+function buildSyncAdminMail_(tenant, cause, elapsedHours, sinceStr) {
+  const days = Math.floor(elapsedHours / 24);
+  const lines = [
+    'レビューの自動取り込み（Chrome 拡張機能）の要対応が続いています。',
+    '',
+    `■ 店舗名: ${tenant.shop_name}`,
+    `■ 店舗ID: ${tenant.tenant_id}`,
+    `■ 原因: ${SYNC_CAUSE_LABEL_[cause] || cause}`,
+    `■ 経過日数: 約${days}日`,
+    `■ 問題の起点: ${sinceStr}`,
+    '',
+    '店舗宛ての自動メールは14日で停止しています。運営画面の要対応一覧から状況を確認し、店舗へ個別に連絡するか、拡張機能を使わない店舗であればレビュー取込トークンを失効してください。',
+  ];
+  return { subject: `[step-samurai] 要対応が続いています：レビューの自動取り込み（${tenant.shop_name}・${days}日経過）`, body: lines.join('\n') };
+}
+
 function sendSyncAlertMail_(to, mail) { MailApp.sendEmail(to, mail.subject, mail.body); }
 
 /** その日（JST）の daily 段階が送信済みか、など送信記録の読み出し: { stages:[...] }（episode_since 一致のものだけ） */
@@ -181,7 +224,7 @@ function sentStagesFor_(tenantId, episodeSince) {
 }
 
 /**
- * 毎時の判定。要対応の店舗にメール段階を進める。1店舗1回の実行で最大1通（店舗宛て）。48時間段階は運営にも送る。
+ * 毎時の判定。要対応の店舗にメール段階を進める。1店舗1回の実行で最大1通（14日まで店舗宛て、14日超は運営宛てだけ）。48時間段階は店舗＋運営。
  * nowMs はテスト用に注入できる。戻り値: 送った { tenant_id, stage }[]
  */
 function processSyncAlerts_(nowMs) {
@@ -212,15 +255,17 @@ function processSyncAlerts_(nowMs) {
       const elapsed = (nowMs - parseJstMs_(sinceStr)) / 3600000;
       if (isNaN(elapsed)) return;
       const sent = sentStagesFor_(t.tenant_id, sinceStr);
-      let next;
-      if (s.cause === 'never') {
-        // 未インストール案内は1通だけ（24時間経過後）。以降は店舗画面の帯のみ
-        if (sent.indexOf('never') >= 0) return;
-        next = { stage: 'never', skipped: [] };
-      } else {
-        next = nextAlertStage_(elapsed, sent, today);
+      // 未インストール案内（never）は1通だけ。14日を超えたら店舗宛ては送らず、運営へ週1回だけ
+      const plan = planSyncAlert_(elapsed, sent, today, s.cause);
+      if (plan.admin) {
+        if (!adminEmail) { Logger.log(`processSyncAlerts_: ADMIN_EMAIL 未設定のため運営宛てを送らない tenant=${t.tenant_id}`); return; }
+        sendSyncAlertMail_(adminEmail, buildSyncAdminMail_(t, s.cause, elapsed, sinceStr));
+        logSyncAlert_(t.tenant_id, sinceStr, plan.admin, s.cause, elapsed, '運営1件');
+        done.push({ tenant_id: t.tenant_id, stage: plan.admin });
+        return;
       }
-      if (!next) return;
+      if (!plan.store) return;
+      const next = { stage: plan.store, skipped: plan.storeSkipped };
       const mail = buildSyncAlertMail_(t, next.stage, s.cause, elapsed);
       const targets = [];
       if (t.shop_email) targets.push(t.shop_email);

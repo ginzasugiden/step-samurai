@@ -96,3 +96,70 @@ Script Properties の**実際の値**は Apps Script のプロパティストア
 - 送信除外はフォローメール（1〜3通目）にだけ効き、レビューお礼には効かない。2通目・3通目には商品・金額の除外だけを適用する（再送抑止は1通目にだけ）。キャンセル注文は常に除外（変更不可）。返品・交換は楽天の受注データに状態が無いので、店舗が「除外注文」へ注文番号を登録する。
 - 2通目・3通目の送信条件（すべて）: go_live_date 以降の発送・cancelled でない・除外注文でない・商品/金額の除外に当たらない・発送日 ≧ `follow_steps_since`・発送から N 日経過・前の通が送信済み（2通目は type `follow`、3通目は `follow2`）・自分の type（`follow2` / `follow3`）が未送信・その注文にレビューが無い（reviews に削除されていないレビューが無く、orders.review_linked も true でない）。
 - sends の記録: type `follow2` / `follow3`、template_id `follow_step2` / `follow_step3`。1〜3通目の合計で `max_sends_per_run` を共有する。`dry_run` 中はログのみ。
+
+## 7. 2026-11-30 以降に追加された settings キーと Script Properties（`gas/src/config.gs` の `TENANT_SETTING_DEFS_` と照合済み）
+
+settings タブに無いキーは `ensureTenantSettingsKeys_` が既定値で追記する。下の settings キーはすべて `editable_by_tenant=FALSE`（汎用の `update_setting` では書けない）。「店舗」と書いたものは、店舗の画面が呼ぶ専用の保存 API（`save_store_settings` / `save_line_settings` / `set_license_expiry`）経由でだけ書き換わる。変更は `settings_history` に残る（licenseKey の期限を除く）。除外・2通目3通目の細かい条件は上の第6節、`{{order_history_url}}` は第5節を参照（ここでは再掲しない）。
+
+### 7-1. レビューお礼の段階（2026-11-08 追加・PHASE 0 で旧方式の例外を撤去）
+
+| キー | 既定値 | 意味 | 誰が変えられるか |
+|---|---|---|---|
+| `review_tier_count` / `review_tier_b1` / `review_tier_b2` | 空 | 段階の数（1〜3）と★の区切り。**空（未保存）の店舗はレビューお礼を一切送らない** | 店舗（メール設定「レビューお礼」） |
+| `tier{1,2,3}_enabled` / `_subject` / `_body` / `_coupon_url` | 空 | 各段階のお礼メールを送るか・件名・本文・クーポンURL（https かつ *.rakuten.co.jp） | 店舗（同上。クーポンURLの保存は規約 v1.3 以上への同意が必要） |
+| `review_thanks_min_rating` | `3` | 旧方式の最低評価。**参考表示のみ**。店舗画面では編集不可（`STORE_READONLY_SETTING_KEYS_`）で、送信の判定にも使わない（段階の区切りへ写す移行処理 `migrateTenantTiers_` だけが読む） | 運営のみ |
+
+### 7-2. 楽天APIキー（licenseKey）の期限（PHASE 0）
+
+| キー | 既定値 | 意味 | 誰が変えられるか |
+|---|---|---|---|
+| `license_expires_at` | 空 | 期限 `yyyy-MM-dd`。`rms` を登録済みの店舗は tenant_secrets の meta（`license_expires_at`）に保存し、この settings は api_key シート運用の旧店舗だけが使う。期限の取得順は meta の `license_expires_at` → meta の `expiry` → この settings → api_key シート | 店舗（メール設定「楽天APIキーの期限」＝`set_license_expiry`。「認証情報」でキーを更新したときも揃える） |
+
+- 日次の `runLicenseCheck` → `processLicenseAlerts_` が、status が active の店舗の `shop_email` へ【要対応】メールを送る。段階は期限の14日前・7日前・3日前・当日、期限を過ぎてからは毎日（範囲で判定するので、トリガーが1日飛んでも次の実行で拾う）。送信記録はマスターの `license_alerts` タブ。期限日を更新すると最初の段階からやり直す。
+- 店舗の画面（管理画面・メール設定・店舗分析）の上部の赤い帯は、期限まで14日以内・期限切れ・認証エラーのときに出る（`get_license_status`）。運営の要対応一覧は `list_license_problems`。
+
+### 7-3. 楽天APIの認証エラー（Script Properties。settings キーではない）
+
+| キー | 意味 |
+|---|---|
+| `RMS_AUTH_ERROR_SINCE__<tenant_id>` | 楽天APIが 401 / 403 を返した最初の時刻。同じ警告（上の帯・メール）に載る。200 が返るか、新しいキーの保存（`updateCredentials_`）で消える。**テナントのシートには書かない**。値は時刻だけで秘密ではない |
+
+### 7-4. フォローメールの日数の起点・発送元（PHASE 3）
+
+| キー | 既定値 | 意味 | 誰が変えられるか |
+|---|---|---|---|
+| `follow_trigger` | 空 | 空・`ship`＝発送日から数える（従来と同じ）／`delivered`＝お届け完了（`delivered_at` → 到着推定日 → 発送日+2日の順）から数える。1〜3通目に共通。`go_live_date` と `follow_steps_since` の判定は発送日のまま | 店舗（メール設定「フォローメール」の「日数の数え方」） |
+| `ship_from_prefecture` | 空 | 発送元の都道府県（47都道府県のいずれか）。到着推定日の計算だけに使う。空＝全国一律の日数（2日）。配送会社への問い合わせは行わない（`docs/TRACKING.md`） | 店舗（同上） |
+
+### 7-5. クーポンの自動発行（PHASE 2。**準備中**。運営が有効化するまで店舗では使えない）
+
+| キー | 既定値 | 意味 | 誰が変えられるか |
+|---|---|---|---|
+| `coupon_api_enabled` | `false` | 自動発行の運営側の許可。**`true` と厳密一致のときだけ**、`api` 方式の段階で発行する（楽天への書き込み API の唯一の例外）。`false` の間、店舗は「自動で発行する」を選べず、従来の URL 登録だけが動く | **運営のみ**（店舗は変えられない） |
+| `tier{1,2,3}_coupon_mode` | 空 | 空・`url`＝URL登録、`api`＝自動発行。`api` への保存には `coupon_api_enabled=true` と規約 v1.4 への同意が必要 | 店舗（メール設定「レビューお礼」。上の条件を満たすときだけ） |
+| `tier{1,2,3}_coupon_discount_type` / `_discount_value` / `_valid_days` / `_min_amount` / `_once` | 空 | 割引種別（1=定額 2=定率）・割引値（定額1〜99999円／定率1〜99%）・有効日数（1〜90）・最低購入金額（0〜999999、0=条件なし）・1人1回 | 店舗（同上） |
+| `coupon_enabled` | `false` | 従来のルール型クーポン発行（`coupon_engine.gs`）の許可。PHASE 2 の自動発行とは別のキー | 運営のみ |
+
+- 発行の失敗時は、その注文のお礼メールを送らず、運営画面の要対応から再試行する（再試行の前に RMS のクーポン管理で実際に発行されていないか確認する）。
+
+### 7-6. LINE 連携（PHASE 4。**準備中**）
+
+| キー | 既定値 | 意味 | 誰が変えられるか |
+|---|---|---|---|
+| `line_enabled` | `false` | LINE 連携の有効化。**`true` と厳密一致の店舗だけ** LINE の処理（Webhook 受信・連携コード・LINE 送信・`line_*` タブの作成）が動く。有効化には LINE の秘密（チャネルアクセストークン・チャネルシークレット）の登録と規約 v1.4 への同意が必要 | 店舗（メール設定「LINE」＝`save_line_settings`） |
+| `line_follow_mode` | 空 | 空＝LINE では送らない／`both`＝メールと LINE の両方／`line_only`＝連携済みの人には LINE だけ（失敗したらメールに切り替え） | 店舗（同上） |
+| `line_follow_text` | 空 | フォロー LINE の文面（1〜1000字） | 店舗（同上） |
+| `line_thanks_enabled` / `line_thanks_text` | `false` / 空 | お礼 LINE を送るか・文面（1〜1000字）。お礼メールの送信成功後に1回 | 店舗（同上） |
+| `line_greeting_text` | 空 | 友だち追加のあいさつ文（1〜1000字。空ならあいさつを送らない。1人1回） | 店舗（同上） |
+| `line_friend_coupon_url` | 空 | 友だち追加クーポンの URL（https かつ *.rakuten.co.jp。あいさつ文の末尾に付く） | 店舗（同上） |
+
+- チャネルアクセストークン・チャネルシークレットは settings ではなく `tenant_secrets` の `kind='line'` に暗号化して保存する。画面・ログ・応答に再表示しない。
+- 送信は push のみ。`dry_run`・課金NG・ブロック済みのユーザーには送らない。店舗が設定した LINE 側の料金は店舗の負担。
+
+| Script Properties | 意味 | 誰が変えられるか |
+|---|---|---|
+| `LINE_WEBHOOK_BASE_URL` | ロリポップの設置先（例 `https://example.jp/step-samurai`。末尾の `/` は除かれる）。登録すると、店舗のメール設定「LINE」に Webhook URL（`<設置先>/line_webhook.php?t=<tenant_id>`）が表示される。未登録・https でない値のときは URL を出さず、画面は「運営にお問い合わせください」と案内する | 運営のみ（GAS エディタの Script Properties。人手） |
+
+### 7-7. 送信除外・フォロー2通目3通目（第6節の再掲なし）
+
+`exclude_item_codes` / `follow_min_amount` / `follow_repeat_suppress_days` / `follow_step{2,3}_enabled` `_days` `_subject` `_body` / `follow_steps_since` はすべて既定が空（＝従来どおり）。店舗がメール設定「送信除外」「フォローメール」から書く（`follow_steps_since` は2通目を初めて有効にして保存したときに自動で入り、以後は店舗の保存では変わらない）。意味と条件は第6節のとおり。

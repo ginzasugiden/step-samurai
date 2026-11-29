@@ -42,7 +42,7 @@ const SpreadsheetApp = { openById: id => books[id] };
 const sent = []; const fail = { n: 0 };
 const ctx = { PropertiesService, CacheService, Utilities, Logger, SpreadsheetApp, console, isDryRun_: () => false, __sent: sent, __fail: fail };
 vm.createContext(ctx);
-['tenant.gs', 'config.gs', 'billing.gs', 'mailer.gs', 'review_thanks.gs', 'review_tiers.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
+['tenant.gs', 'config.gs', 'billing.gs', 'tracking.gs', 'mailer.gs', 'review_thanks.gs', 'review_tiers.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
 vm.runInContext(`
   getRmsCredentials = () => ({ shop_name: 'S', from_email: 'c@x.jp', from_name: 'S', reply_to: 'c@x.jp', cc_email: '', shop_signature: '署名' });
   sendViaBridge_ = (tenantId, to) => { if (__fail.n > 0) { __fail.n--; throw new Error('bridge down'); } __sent.push(to); return { ok: true }; };

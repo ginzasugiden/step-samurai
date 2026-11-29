@@ -214,6 +214,7 @@ function sendPendingMails(tenantId) {
   }
 
   const excludedOrders = getTenantExcludedOrders_(tenantId);
+  const followTrigger = getFollowTrigger_(tenantId);
 
   // 1回の実行で送る上限（settings.max_sends_per_run、既定50）。超過分は次回以降に回る。送信済みは sends で冪等
   const maxSends = getMaxSendsPerRun_(tenantId);
@@ -243,7 +244,9 @@ function sendPendingMails(tenantId) {
     if (!shipDate) return;
     if (!isOnOrAfterGoLiveDate_(shipDate, goLiveDate)) return; // GO_LIVE_DATEより前に発送された注文は対象外（当日は含む）
 
-    const diffDays = Math.floor((now - new Date(shipDate)) / (1000 * 60 * 60 * 24));
+    // 日数の起点: follow_trigger 未設定/'ship' は ship_date そのもの（従来どおり）。'delivered' は配送完了日→到着推定日→発送日＋既定日数
+    const baseDate = followBaseDate_({ ship_date: shipDate, delivered_at: cellOf(row, 'delivered_at'), est_delivery_date: cellOf(row, 'est_delivery_date') }, followTrigger);
+    const diffDays = Math.floor((now - new Date(baseDate)) / (1000 * 60 * 60 * 24));
     if (diffDays < followDays) return;
 
     if (exActive) {
@@ -473,6 +476,7 @@ function collectPendingFollowSteps_(tenantId, nowArg) {
   const cell = (row, c) => { const i = idx(c); return i >= 0 ? row[i] : ''; };
 
   const excludedOrders = getTenantExcludedOrders_(tenantId);
+  const followTrigger = getFollowTrigger_(tenantId);
   const exRules = getFollowExclusionRules_(tenantId);
   const reviews = collectReviewsByOrder_(tenantId);   // 削除済みレビューは含まれない
   const sentOk = { follow: new Set(), follow2: new Set(), follow3: new Set() };
@@ -498,7 +502,9 @@ function collectPendingFollowSteps_(tenantId, nowArg) {
     if (!isOnOrAfterGoLiveDate_(shipDate, goLiveDate)) return;
     const shipStr = toJstDateString_(shipDate);
     if (!shipStr || shipStr < cfg.since) return;                        // 有効化より前に発送した注文へは2通目以降を送らない
-    const diffDays = Math.floor((now - new Date(shipDate)) / (1000 * 60 * 60 * 24));   // 1通目と同じ式
+    // 1通目と同じ式・同じ起点（follow_trigger 未設定/'ship' は ship_date そのもの）
+    const baseDate = followBaseDate_({ ship_date: shipDate, delivered_at: cell(row, 'delivered_at'), est_delivery_date: cell(row, 'est_delivery_date') }, followTrigger);
+    const diffDays = Math.floor((now - new Date(baseDate)) / (1000 * 60 * 60 * 24));
     const exReason = followExclusionActive_(exRules)
       ? followExclusionReason_({ order_number: on, item_code: cell(row, 'item_code'), amount: cell(row, 'amount'), buyer_key: cell(row, 'buyer_key') }, exRules, { step: 2 })
       : '';

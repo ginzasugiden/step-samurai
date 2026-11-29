@@ -47,3 +47,12 @@ clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1EUtC8oXGpF
   - sends に `send_failed: coupon_issue_failed` の行があると、その注文のお礼メールは古いコードでも「送信済み」と見なされて送られない。送りたい場合は、その行の result を `error: …` で始まる文字に書き換える。
   - すでに発行したクーポンは楽天側に残る。不要なら RMS のクーポン管理で削除する（`coupon_issues` タブにクーポンコードの一覧がある）。
 - `buildCouponIssueXml_` の既定の形式（`legacy`）は変えていないので、旧経路（`runCouponTestTokyoflower` など）は戻さなくても以前と同じ。
+
+## PHASE 3（配送完了を起点にしたフォロー）
+
+タグ: `backup/pre-phase3-20261130`
+
+- 追加されたもの: orders タブ末尾の列 `carrier` / `tracking_number` / `est_delivery_date` / `delivered_at`（毎時の受注取得で自動追加）、settings キー `follow_trigger` / `ship_from_prefecture`。
+- **設定だけで止める: `follow_trigger` を空または `ship` に戻す**（メール設定画面のフォローメールで「発送日から」を選んで保存）。その時点から送信日の計算は従来と同じになる。
+- コードを戻した場合、追加した4列は古いコードでも値が保持される（`buildOrderRow_` はヘッダに無い列以外を触らず、扱わない列の既存値を残す）。列は消さなくてよい。
+- 配送会社への通信は実装していないので、止めるべき外部通信は無い。

@@ -25,7 +25,7 @@ const books = { MASTER: new SS({ tenants: master }) };
 const ctx = { PropertiesService, Utilities, Logger, console, SpreadsheetApp: { openById: id => books[id] }, hash_equals_: (a, b) => a === b,
   CacheService: { getScriptCache: () => ({ get: () => null, put() {}, remove() {} }) } };
 vm.createContext(ctx);
-['crypto_store.gs', 'config.gs', 'tenant.gs', 'billing.gs', 'purge.gs', 'mailer.gs', 'webapp.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
+['crypto_store.gs', 'config.gs', 'tenant.gs', 'billing.gs', 'purge.gs', 'tracking.gs', 'mailer.gs', 'webapp.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
 vm.runInContext('var __today = "2026-11-01"; function billingToday_() { return __today; } function billingNowStr_() { return __today + " 12:00:00"; }', ctx);
 const setToday = d => vm.runInContext(`__today = "${d}"`, ctx);
 const mails = []; ctx.MailApp = { sendEmail: (to, subject, body) => { mails.push({ to, subject, body }); } };

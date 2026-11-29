@@ -37,7 +37,7 @@ const books = { MASTER: new SS({ tenants: master, billing_events: new Sheet([['e
 const SpreadsheetApp = { openById: id => { if (!books[id]) throw new Error('no book ' + id); return books[id]; } };
 const ctx = { PropertiesService, CacheService, Utilities, Logger, SpreadsheetApp, LockService, console, isDryRun_: () => false, MailApp: { sendEmail() {} } };
 vm.createContext(ctx);
-['tenant.gs', 'config.gs', 'billing.gs', 'auth.gs', 'reviews_import.gs', 'mailer.gs', 'review_thanks.gs', 'review_tiers.gs', 'sync_alerts.gs', 'reviews_ext.gs', 'license_alerts.gs', 'admin_api.gs', 'webapp.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
+['tenant.gs', 'config.gs', 'billing.gs', 'auth.gs', 'reviews_import.gs', 'tracking.gs', 'mailer.gs', 'review_thanks.gs', 'review_tiers.gs', 'sync_alerts.gs', 'reviews_ext.gs', 'license_alerts.gs', 'admin_api.gs', 'webapp.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
 vm.runInContext(`ContentService = { createTextOutput: s => ({ _s: s, setMimeType() { return this; }, getContent() { return this._s; } }), MimeType: { JSON: 1, TEXT: 2 } };
   getRmsCredentials = () => ({ shop_name: '店', from_email: 'a@b.jp', from_name: 'x', reply_to: '', cc_email: '', shop_signature: '署名' });`, ctx);
 
@@ -131,7 +131,7 @@ t('sendPendingReviewThanks も段階未保存の tokyoflower では何も送ら�
   assert.equal(ctx.sendPendingReviewThanks('tokyoflower'), 0);
 });
 t('legacy 用の関数・定数・low_rating スキップはソースに残っていない（getReviewThanksMinRating_ と tier_no 無し送信は残す）', () => {
-  const src = ['review_tiers.gs', 'review_thanks.gs'].map(load).join('\n');
+  const src = ['tracking.gs', 'review_tiers.gs', 'review_thanks.gs'].map(load).join('\n');
   assert.ok(!/LEGACY_REVIEW_THANKS_TENANTS_|isLegacyReviewThanksTenant_|mode\s*=\s*'legacy'|low_rating/.test(src));
   assert.ok(/function getReviewThanksMinRating_/.test(load('config.gs')));
   assert.ok(/review_thanks_v1/.test(load('review_thanks.gs')));

@@ -24,6 +24,7 @@
     tenant_not_sendable: '現在の店舗の状態ではテスト送信できません。', send_failed: 'テスト送信に失敗しました。', template_missing: 'フォローメールの文面が未登録です。',
     bad_step2_days: '2通目の日数は、1通目の日数より大きく60以下の整数にしてください。', bad_step3_days: '3通目の日数は、2通目の日数より大きく90以下の整数にしてください。',
     step3_requires_step2: '3通目を有効にするには、2通目も有効にしてください。', bad_steps: '2通目・3通目の入力が正しくありません。',
+    bad_follow_trigger: '日数の数え方が正しくありません。', bad_prefecture: '発送元の都道府県が正しくありません。',
     bad_item_codes: '商品管理番号は半角英数字と - _ のみ、1つ64文字まで、200件までで入力してください（カンマ区切り）。',
     bad_min_amount: '金額は0〜9999999の整数で入力してください（空欄で制限なし）。', bad_repeat_days: '日数は0〜365の整数で入力してください（空欄で抑止なし）。',
   };
@@ -114,10 +115,17 @@
     var f = state.data.follow || {};
     $('f-delay').value = f.delay_days || '';
     $('f-subject').value = f.subject || ''; $('f-body').value = f.body || '';
+    document.querySelectorAll('input[name="f-trigger"]').forEach(function (r) { r.checked = r.value === (f.trigger === 'delivered' ? 'delivered' : 'ship'); });
+    var sel = $('f-from-pref'); sel.textContent = '';
+    var none = document.createElement('option'); none.value = ''; none.textContent = '（未設定：全国一律）'; sel.appendChild(none);
+    (f.prefectures || []).forEach(function (p) { var o = document.createElement('option'); o.value = p; o.textContent = p; sel.appendChild(o); });
+    sel.value = f.ship_from_prefecture || '';
   }
   function followPayload() {
     var d = Number($('f-delay').value);
-    return { delay_days: d, subject: $('f-subject').value, body: $('f-body').value, steps: stepsPayload() };
+    var chk = document.querySelector('input[name="f-trigger"]:checked');
+    return { delay_days: d, subject: $('f-subject').value, body: $('f-body').value, steps: stepsPayload(),
+      trigger: chk ? chk.value : 'ship', ship_from_prefecture: $('f-from-pref').value };
   }
 
   // ----- 2通目・3通目（折りたたみ。有効チェック・日数・件名・本文・プレビュー・テスト送信） -----

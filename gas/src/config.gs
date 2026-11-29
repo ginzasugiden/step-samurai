@@ -601,6 +601,9 @@ const TENANT_SETTING_DEFS_ = [
   { key: 'follow_step3_subject', value: '', description: 'フォローメール3通目の件名', editable: 'FALSE' },
   { key: 'follow_step3_body', value: '', description: 'フォローメール3通目の本文', editable: 'FALSE' },
   { key: 'follow_steps_since', value: '', description: '2通目以降の対象にする発送日の下限(yyyy-MM-dd)。空なら2通目以降は一切送らない（2通目を初めて有効にした日に自動で入る）', editable: 'FALSE' },
+  // ---- フォローメールの日数の起点（既定は空＝発送日が起点・現行どおり） ----
+  { key: 'follow_trigger', value: '', description: 'フォローメールの日数の起点。空・ship=発送日から（現行）／delivered=お届け完了（配送完了日。無ければ発送日と都道府県から計算した到着推定日）から', editable: 'FALSE' },
+  { key: 'ship_from_prefecture', value: '', description: '発送元の都道府県（47都道府県のいずれか。到着推定日の計算用）。空=全国一律の日数', editable: 'FALSE' },
 ];
 
 const MAX_SENDS_PER_RUN_DEFAULT_ = 50;

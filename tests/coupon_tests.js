@@ -37,7 +37,7 @@ const ctx = { PropertiesService, Utilities, Logger, console, SpreadsheetApp: { o
   CacheService: { getScriptCache: () => ({ get: () => null, put() {}, remove() {} }) }, isDryRun_: () => false,
   UrlFetchApp: { fetch: (url, o) => { fetchCalls.push({ url, o }); const body = scripted ? scripted[Math.min(fetchCalls.length - 1, scripted.length - 1)] : OKBODY; return { getResponseCode: () => 200, getContentText: () => body }; } } };
 vm.createContext(ctx);
-['tenant.gs', 'config.gs', 'billing.gs', 'coupon_engine.gs', 'rakuten_api.gs', 'coupon_test.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
+['tenant.gs', 'config.gs', 'billing.gs', 'coupon_engine.gs', 'tracking.gs', 'rakuten_api.gs', 'coupon_test.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
 ctx.getRmsAuthHeader_ = () => ({ Authorization: 'ESA dummy' });
 vm.runInContext('function getRmsAuthHeader_() { return { Authorization: "ESA dummy" }; }', ctx);
 vm.runInContext('function billingToday_() { return "2026-09-29"; }', ctx);

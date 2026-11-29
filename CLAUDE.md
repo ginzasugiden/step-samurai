@@ -100,4 +100,10 @@ cd gas && clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1
 - 発行はお礼メール送信の直前に1注文1枚（発行上限1・開始は現在+65分）。冪等キー `tenant|注文番号|段階` をテナントシートの `coupon_issues` タブに記録し、発行済みなら再利用する。
 - 発行失敗: お礼メールは送らず sends に `send_failed: coupon_issue_failed` を記録（自動では再試行しない）。運営画面の要対応「クーポン発行に失敗した注文」（`list_coupon_problems`）から再試行（`retry_coupon_issue`）。**再試行の前に RMS のクーポン管理で実際に発行されていないか確認する**（応答だけ失敗した場合の二重発行を避ける）。
 - 自動発行の保存には規約 v1.4 以上の同意が必要（`TOS_COUPON_API_VERSION_`）。
+**PHASE 3（@33）配送完了を起点にしたフォロー**（調査と判断は `docs/TRACKING.md`）
+- 配送会社（ヤマト・佐川・日本郵便）への問い合わせは実装していない。3社とも契約なしで使える公式の追跡 API を確認できなかったため、`tracking.gs` の `TRACKING_PROVIDERS_` は全社 `available:false` で、外部通信は発生しない。Web の問い合わせ画面を自動取得するコードは足さない。
+- orders タブ末尾に `carrier` / `tracking_number` / `est_delivery_date` / `delivered_at` を追加（`ensureTrackingColumns_`）。届け先の都道府県は到着推定日（発送日＋`estimateLeadDays_` の目安日数）の計算にだけ使い、保存しない。発送元は settings `ship_from_prefecture`（未設定は一律2日）。
+- settings `follow_trigger`: 空 / `ship`＝発送日が起点（従来と同じ。テストで固定）、`delivered`＝`delivered_at` → `est_delivery_date` → 発送日+2日 の順で起点にする（`followBaseDate_`。フォロー1〜3通目に共通）。go_live_date と follow_steps_since の判定は発送日のまま。
+- 既知の点: 数字だけの送り状番号は Sheets が数値に変換して先頭の 0 が落ちることがある（現状は問い合わせに使っていないので実害なし。API をつなぐときに対処する）。
+
 - テスト発行: GAS エディタで `dryRunCouponIssueTestTokyoflower`（送らずに XML を確認）→ `runCouponIssueTestTokyoflower`（定額100円・1枚・2日間を1回だけ発行。`coupon_api_enabled` は見ない・変えない）。発行したテスト用クーポンは RMS で削除する。

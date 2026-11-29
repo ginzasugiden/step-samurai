@@ -54,7 +54,7 @@ const PropertiesService = { getScriptProperties: () => ({ getProperty: () => nul
 const ctx = { Utilities, Logger, UrlFetchApp, getRmsAuthHeader_, getRmsCredentials, getTenantSpreadsheet, ensureAnalyticsColumns_, PropertiesService, console };
 const vm = require('vm');
 vm.createContext(ctx);
-['analytics_agg.gs', 'rakuten_api.gs', 'license_alerts.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
+['analytics_agg.gs', 'tracking.gs', 'rakuten_api.gs', 'license_alerts.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
 { const t = load('tenant.gs'); const k = t.indexOf('function sheetSafeText_('); vm.runInContext(t.substring(k, t.indexOf('}', t.indexOf('return /', k)) + 1), ctx); }   // 数式インジェクション対策の共通関数だけ取り込む
 
 let pass = 0;

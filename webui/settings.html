@@ -64,6 +64,13 @@
       <label for="f-body">本文（5000字以内）</label>
       <textarea id="f-body" rows="12" maxlength="5000"></textarea>
       <div class="vars-box"><strong>使える変数:</strong> <span class="vars-list"></span><br><span class="hint">{{order_history_url}}＝楽天の購入履歴（その注文の年月）へのURLです。</span></div>
+      <h3>日数の数え方</h3>
+      <label><input type="radio" name="f-trigger" value="ship" checked> 発送日から数える</label>
+      <label><input type="radio" name="f-trigger" value="delivered"> お届け完了（目安）から数える</label>
+      <label for="f-from-pref">発送元の都道府県</label>
+      <select id="f-from-pref"></select>
+      <p class="hint">配送会社への問い合わせは行いません。お届け完了日は、発送日と発送元・お届け先の都道府県から計算した目安です（離島などは実際より早く計算されることがあります）。発送元が未設定のときは、全国一律の日数で計算します。</p>
+      <p class="hint">日数の数え方を変えた直後は、すでに発送済みの注文の送信日も新しい数え方に変わります。</p>
       <div class="row">
         <button type="button" id="f-preview" class="secondary">プレビュー</button>
         <button type="button" id="f-test" class="secondary">テスト送信（店舗の登録メール宛て）</button>

@@ -20,6 +20,8 @@ function getRmsAuthHeader_(tenantId) {
 function fetchOrders(tenantId) {
   // 分析用列（order_datetime 等）が無ければ末尾に追加（冪等・軽量）。失敗しても受注取得は続行する。
   try { ensureAnalyticsColumns_(tenantId); } catch (e) { Logger.log(`fetchOrders: ensureAnalyticsColumns_ skip: ${e.message}`); tenantWarn_(tenantId, 'ensureAnalyticsColumns_', e.message); }
+  // 配送列（carrier / tracking_number / est_delivery_date / delivered_at）も同様に末尾追加（冪等）。失敗しても受注取得は続行する。
+  try { ensureTrackingColumns_(tenantId); } catch (e) { Logger.log(`fetchOrders: ensureTrackingColumns_ skip: ${e.message}`); tenantWarn_(tenantId, 'ensureTrackingColumns_', e.message); }
 
   const ss     = getTenantSpreadsheet(tenantId);
   const sheet  = ss.getSheetByName('orders');
@@ -33,7 +35,7 @@ function fetchOrders(tenantId) {
 
   if (orderNumbers.length > 0) {
     const orders = getOrdersByNumbers_(tenantId, orderNumbers);
-    upsertOrdersBatch_(sheet, orders);
+    upsertOrdersBatch_(sheet, orders, { shipFromPrefecture: String(getTenantSettingValue_(tenantId, 'ship_from_prefecture') || '') });
     Logger.log(`fetchOrders [${tenantId}]: ${orders.length}件取得（注文日軸${byOrderDate.length}件/出荷報告軸${byShipDate.length}件）`);
   } else {
     Logger.log('fetchOrders: 新規受注なし');
@@ -54,6 +56,15 @@ function fetchOrders(tenantId) {
   // purchase_count は upsert 後に全行再計算（キャンセル同期の結果も反映される）
   const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   recomputePurchaseCounts_(sheet, col => header.indexOf(col));
+
+  // 配送完了日の更新（follow_trigger='delivered' のテナントだけ。現状は取得手段が無く外部通信なし）。失敗しても受注取得・メール送信には影響させない。
+  try {
+    const tr = updateTrackingStatuses_(tenantId);
+    if (tr.queried > 0) Logger.log(`fetchOrders [${tenantId}]: 配送状況 問い合わせ${tr.queried}件/更新${tr.updated}件/次回回し${tr.deferred}件`);
+  } catch (e) {
+    Logger.log(`fetchOrders: updateTrackingStatuses_ skip: ${e.message}`);
+    tenantWarn_(tenantId, 'updateTrackingStatuses_', e.message);
+  }
 }
 
 /**
@@ -145,8 +156,9 @@ function chunk_(arr, size) {
  * - ヘッダに存在する列だけを埋める（列追加・列順変更に追従。固定長配列は使わない）
  * - existingRow が渡された場合、ここで扱わない列（review_linked や将来の手入力列）は既存値を保持する
  * 旧実装は Array(13).fill('') で行を作っていたため、列を追加すると upsert のたびに空で上書きされていた。
+ * opts（省略可）: { shipFromPrefecture } 発送元の都道府県（到着推定日の計算用）。省略時は発送元不明として既定日数で計算する。
  */
-function buildOrderRow_(header, order, existingRow) {
+function buildOrderRow_(header, order, existingRow, opts) {
   const row = existingRow ? existingRow.slice() : [];
   while (row.length < header.length) row.push('');
   const set = (col, v) => { const i = header.indexOf(col); if (i >= 0) row[i] = v; };
@@ -177,7 +189,28 @@ function buildOrderRow_(header, order, existingRow) {
   set('coupon_codes',   (order.CouponModelList || []).map(c => c.couponCode).filter(Boolean).join(','));
   set('goods_price',    Number(order.goodsPrice) || 0);
   set('prefecture',     orderer.prefecture || pkg.SenderModel?.prefecture || '');
+  const oldShipDate = existingRow ? existingRow[header.indexOf('ship_date')] : '';
   set('ship_date',      shipDate);
+
+  // 配送会社・送り状番号（住所・電話番号・届け先の氏名・都道府県は保存しない）。値が取れたときだけ set（既存値を空で潰さない）
+  const shipping = pickShippingModel_(pkg);
+  if (shipping) {
+    const trackingNo = normalizeTrackingNumber_(shipping.shippingNumber);
+    const carrier    = normalizeCarrier_(shipping.deliveryCompany, shipping.deliveryCompanyName);
+    if (trackingNo) set('tracking_number', trackingNo);
+    if (carrier)    set('carrier', carrier);
+  }
+  // 到着推定日: 発送日＋リードタイム。届け先の都道府県は計算にだけ使い保存しない。既存値は発送日が変わったときだけ計算し直す
+  const estIdx = header.indexOf('est_delivery_date');
+  if (estIdx >= 0 && shipDate) {
+    const newShipStr = toJstDateString_(shipDate);
+    const hasEst = !!existingRow && row[estIdx] !== '' && row[estIdx] !== null && row[estIdx] !== undefined;
+    if (!(hasEst && newShipStr && toJstDateString_(oldShipDate) === newShipStr)) {
+      const destPref = (pkg.SenderModel && pkg.SenderModel.prefecture) || orderer.prefecture || '';   // 楽天ペイ受注APIでは SenderModel が送付先
+      const est = estimateDeliveryDate_(shipDate, (opts && opts.shipFromPrefecture) || '', destPref);
+      if (est) set('est_delivery_date', est);
+    }
+  }
   set('status',         status);
   if (!existingRow) {
     set('purchase_count', 1); // 仮値。fetchOrders末尾の recomputePurchaseCounts_ で全行再計算される
@@ -201,7 +234,7 @@ function formatOrderDatetime_(raw) {
  * 複数注文を一括 upsert する（シート読み込み1回・書き込みは既存行の更新＋新規行のまとめ追加）。
  * 旧 upsertOrder_ は1件ごとに全体を読み直していたため、遡及取得（月1000件）では6分制限に抵触する。
  */
-function upsertOrdersBatch_(sheet, orders) {
+function upsertOrdersBatch_(sheet, orders, opts) {
   if (!orders || orders.length === 0) return { updated: 0, inserted: 0 };
   const data   = sheet.getDataRange().getValues();
   const header = data[0].map(h => String(h || ''));
@@ -218,11 +251,11 @@ function upsertOrdersBatch_(sheet, orders) {
     const i = rowByNum[String(order.orderNumber)];
     if (i !== undefined) {
       const existing = data[i].slice(); while (existing.length < header.length) existing.push('');
-      const row = buildOrderRow_(header, order, existing);
+      const row = buildOrderRow_(header, order, existing, opts);
       sheet.getRange(i + 1, 1, 1, header.length).setValues([row]);
       updated++;
     } else {
-      newRows.push(buildOrderRow_(header, order, null));
+      newRows.push(buildOrderRow_(header, order, null, opts));
     }
   });
   if (newRows.length > 0) {

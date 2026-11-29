@@ -28,7 +28,7 @@ class SS { constructor() { this.sheets = {}; }
 const book = new SS();
 const ctx = { PropertiesService, Utilities, Logger, console: fakeConsole, SpreadsheetApp: { openById: () => book }, MailApp: { sendEmail: (...a) => mails.push(a) } };
 vm.createContext(ctx);
-['billing.gs', 'main.gs', 'rakuten_api.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
+['billing.gs', 'main.gs', 'tracking.gs', 'rakuten_api.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
 const realFetchOrders = ctx.fetchOrders;
 
 const MIN = 60000, DAY = 86400000;
@@ -162,7 +162,7 @@ t('run が変わればまた記録される（run ごとにリセット）', () 
 // fetchOrders: 実物を使い、依存だけモック
 const mockFetchDeps = (over) => {
   const orders = { getRange: () => ({ getValues: () => [['order_number']] }), getLastColumn: () => 1 };
-  const d = { ensureAnalyticsColumns_: () => {}, getTenantSpreadsheet: () => ({ getSheetByName: () => orders }), searchOrderNumbers_: () => [], getOrdersByNumbers_: () => [], upsertOrdersBatch_: () => {},
+  const d = { ensureAnalyticsColumns_: () => {}, ensureTrackingColumns_: () => {}, updateTrackingStatuses_: () => ({ queried: 0, updated: 0, deferred: 0, unavailable: 0 }), getTenantSettingValue_: () => null, getTenantSpreadsheet: () => ({ getSheetByName: () => orders }), searchOrderNumbers_: () => [], getOrdersByNumbers_: () => [], upsertOrdersBatch_: () => {},
     syncCancelledOrders_: () => 0, recomputePurchaseCounts_: () => calls.push('recompute'), ...over };
   Object.keys(d).forEach(k => { ctx[k] = d[k]; });
 };

@@ -28,7 +28,7 @@ const TIER_COUPON_FIELDS_ = ['mode', 'discount_type', 'discount_value', 'valid_d
 // 履歴（settings_history）の対象キー。送信除外・フォロー2通目3通目のキーも含める
 const REVIEW_TIER_SETTING_KEYS_ = (function () {
   const keys = ['follow_delay_days', 'review_tier_count', 'review_tier_b1', 'review_tier_b2', 'tier_coupon_diff_agreed_at', 'tier_coupon_diff_agreed_by',
-    'exclude_item_codes', 'follow_min_amount', 'follow_repeat_suppress_days', 'follow_steps_since'];
+    'exclude_item_codes', 'follow_min_amount', 'follow_repeat_suppress_days', 'follow_steps_since', 'follow_trigger', 'ship_from_prefecture'];
   for (let n = 1; n <= TIER_MAX_; n++) ['enabled', 'subject', 'body', 'coupon_url'].forEach(f => keys.push(`tier${n}_${f}`));
   for (let n = 1; n <= TIER_MAX_; n++) TIER_COUPON_FIELDS_.forEach(f => keys.push(`tier${n}_coupon_${f}`));
   [2, 3].forEach(n => ['enabled', 'days', 'subject', 'body'].forEach(f => keys.push(`follow_step${n}_${f}`)));
@@ -365,6 +365,16 @@ function saveStoreSettings_(tenantId, payload, savedBy) {
     if (!tv.ok) return { ok: false, error: 'follow_' + tv.error };
     writes.follow_delay_days = String(Number(d));
     followTpl = { subject: f.subject, body: f.body };
+    // 日数の起点・発送元の都道府県（省略したら既存値は変えない）
+    if (f.trigger !== undefined) {
+      if (f.trigger !== 'ship' && f.trigger !== 'delivered') return { ok: false, error: 'bad_follow_trigger' };
+      writes.follow_trigger = f.trigger;
+    }
+    if (f.ship_from_prefecture !== undefined) {
+      const pf = String(f.ship_from_prefecture === null ? '' : f.ship_from_prefecture).trim();
+      if (pf !== '' && !Object.prototype.hasOwnProperty.call(PREF_REGION_, pf)) return { ok: false, error: 'bad_prefecture' };
+      writes.ship_from_prefecture = pf;
+    }
     [f.subject, f.body].forEach(s => findUnknownTierPlaceholders_(s).forEach(u => warnings.push(`不明な変数 ${u}（フォローメール）`)));
 
     // 2通目・3通目（f.steps を省略したら既存値は変えない）
@@ -513,7 +523,8 @@ function getStoreSettings_(tenantId) {
   return {
     ok: true,
     follow: { delay_days: Number(currentFollowDelay_(tenantId)) || null, subject: f ? f.subject : '', body: f ? f.body : '',
-      steps: steps, steps_since: m.follow_steps_since || '', step_defaults: FOLLOW_STEP_DEFAULTS_ },
+      steps: steps, steps_since: m.follow_steps_since || '', step_defaults: FOLLOW_STEP_DEFAULTS_,
+      trigger: String(m.follow_trigger || '').trim().toLowerCase() === 'delivered' ? 'delivered' : 'ship', ship_from_prefecture: m.ship_from_prefecture || '', prefectures: Object.keys(PREF_REGION_) },
     exclusion: { item_codes: String(m.exclude_item_codes || ''), min_amount: rules.min_amount || 0, repeat_suppress_days: rules.repeat_days || 0 },
     review: { configured: !!cfg, tier_count: cfg ? cfg.count : 2, b1: cfg ? cfg.b1 : 3, b2: cfg ? cfg.b2 : null, tiers: tiers },
     variables: TIER_MAIL_VARIABLES_,

@@ -61,7 +61,7 @@ function world() {
 
 const ctx = { PropertiesService, CacheService, Utilities, Logger, LockService, MailApp, console, isDryRun_: () => false, SpreadsheetApp: { openById: id => { if (!books[id]) throw new Error('no book ' + id); return books[id]; } } };
 vm.createContext(ctx);
-['crypto_store.gs', 'tenant.gs', 'config.gs', 'billing.gs', 'auth.gs', 'review_tiers.gs', 'sync_alerts.gs', 'reviews_ext.gs', 'onboarding.gs', 'rakuten_api.gs', 'license_alerts.gs', 'audit_readonly.gs', 'admin_api.gs', 'webapp.gs']
+['crypto_store.gs', 'tenant.gs', 'config.gs', 'billing.gs', 'auth.gs', 'tracking.gs', 'review_tiers.gs', 'sync_alerts.gs', 'reviews_ext.gs', 'onboarding.gs', 'rakuten_api.gs', 'license_alerts.gs', 'audit_readonly.gs', 'admin_api.gs', 'webapp.gs']
   .forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
 vm.runInContext(`ContentService = { createTextOutput: s => ({ _s: s, setMimeType() { return this; }, getContent() { return this._s; } }), MimeType: { JSON: 1, TEXT: 2 } };
   getRmsAuthHeader_ = () => ({ Authorization: 'ESA dummy' });

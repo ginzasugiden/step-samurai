@@ -1,0 +1,28 @@
+/* 同梱チラシ（flyer.html）。画面では枠つきプレビュー、印刷では .sheet だけを用紙いっぱいに出す */
+.flyer-controls { max-width: 760px; margin: 0 auto 1rem; }
+.flyer-controls textarea { width: 100%; box-sizing: border-box; }
+.row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: flex-end; margin: 0.8rem 0; }
+.warn-box { background: #fff8e1; border: 1px solid #f0c36d; border-radius: 6px; padding: 0.6rem 0.8rem; margin: 0.8rem 0; font-size: 0.9rem; }
+.flyer-controls .row > div { margin-right: 1rem; }
+.warn-box.strong { border: 2px solid #c0392b; background: #fdecea; color: #7b1d12; padding: 0.75rem 1rem; border-radius: 6px; font-weight: bold; }
+
+.sheet { background: #fff; color: #000; margin: 1rem auto; box-sizing: border-box; box-shadow: 0 0 0 1px #bbb, 0 2px 8px rgba(0, 0, 0, 0.15); padding: 16mm 16mm 12mm; text-align: center; display: flex; flex-direction: column; align-items: center; }
+.sheet.a4 { width: 210mm; min-height: 297mm; }
+.sheet.a5 { width: 148mm; min-height: 210mm; padding: 12mm 12mm 10mm; }
+.fl-shop { font-size: 24pt; margin: 0 0 10mm; font-weight: bold; }
+.fl-msg { font-size: 13pt; line-height: 1.9; text-align: left; white-space: pre-wrap; word-break: break-word; margin-bottom: 12mm; }
+.a5 .fl-shop { font-size: 18pt; margin-bottom: 6mm; }
+.a5 .fl-msg { font-size: 10.5pt; line-height: 1.8; margin-bottom: 8mm; }
+.fl-qr svg { width: 48mm; height: 48mm; display: block; }
+.a5 .fl-qr svg { width: 38mm; height: 38mm; }
+.fl-cap { font-size: 12pt; margin: 4mm 0 0; font-weight: bold; }
+.a5 .fl-cap { font-size: 10pt; }
+
+@media print {
+  .no-print { display: none !important; }
+  html, body { background: #fff !important; margin: 0; padding: 0; }
+  main { margin: 0; padding: 0; max-width: none; }
+  .sheet { margin: 0; box-shadow: none; }
+  .sheet.a4 { width: 210mm; height: 297mm; min-height: 0; overflow: hidden; }
+  .sheet.a5 { width: 148mm; height: 210mm; min-height: 0; overflow: hidden; }
+}

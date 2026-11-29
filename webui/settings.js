@@ -17,9 +17,15 @@
     confirm_required: '確認が必要です。', busy: '他の処理が実行中です。少し待ってからもう一度お試しください。',
     internal_error: '保存に失敗しました。時間をおいてもう一度お試しください。', unauthorized: 'ログインの有効期限が切れました。もう一度ログインしてください。',
     tenant_not_sendable: '現在の店舗の状態ではテスト送信できません。', send_failed: 'テスト送信に失敗しました。', template_missing: 'フォローメールの文面が未登録です。',
+    bad_step2_days: '2通目の日数は、1通目の日数より大きく60以下の整数にしてください。', bad_step3_days: '3通目の日数は、2通目の日数より大きく90以下の整数にしてください。',
+    step3_requires_step2: '3通目を有効にするには、2通目も有効にしてください。', bad_steps: '2通目・3通目の入力が正しくありません。',
+    bad_item_codes: '商品管理番号は半角英数字と - _ のみ、1つ64文字まで、200件までで入力してください（カンマ区切り）。',
+    bad_min_amount: '金額は0〜9999999の整数で入力してください（空欄で制限なし）。', bad_repeat_days: '日数は0〜365の整数で入力してください（空欄で抑止なし）。',
   };
   function errText(r) {
     var e = r && r.error ? String(r.error) : 'internal_error';
+    var ms = /^step(\d)_(text_required|subject_too_long|body_too_long)$/.exec(e);
+    if (ms) return ms[1] + '通目の' + ({ text_required: '件名と本文を入力してください。', subject_too_long: '件名は120字以内にしてください。', body_too_long: '本文は5000字以内にしてください。' })[ms[2]];
     var m = /^tier(\d)_(text_required|subject_too_long|body_too_long)$/.exec(e);
     if (m) return '段階' + m[1] + 'の' + ({ text_required: '件名と本文を入力してください。', subject_too_long: '件名は120字以内にしてください。', body_too_long: '本文は5000字以内にしてください。' })[m[2]];
     return ERR[e] || ('エラー: ' + e);
@@ -105,8 +111,82 @@
   }
   function followPayload() {
     var d = Number($('f-delay').value);
-    return { delay_days: d, subject: $('f-subject').value, body: $('f-body').value };
+    return { delay_days: d, subject: $('f-subject').value, body: $('f-body').value, steps: stepsPayload() };
   }
+
+  // ----- 2通目・3通目（折りたたみ。有効チェック・日数・件名・本文・プレビュー・テスト送信） -----
+  function stepCard(n) { return document.querySelector('.step-card[data-step="' + n + '"]'); }
+  function stepInputs(n) {
+    var c = stepCard(n);
+    return { enabled: c.querySelector('.s-enabled'), days: c.querySelector('.s-days'), subject: c.querySelector('.s-subject'), body: c.querySelector('.s-body') };
+  }
+  function stepsPayload() {
+    var out = {};
+    [2, 3].forEach(function (n) {
+      var i = stepInputs(n), d = (state.data.follow.step_defaults || {})[n] || { subject: '', body: '' };
+      var enabled = i.enabled.checked, subject = i.subject.value, body = i.body.value;
+      // 無効のまま、初期文面から触っていないなら空で保存する（初期文面は画面の見本。保存しても有効にならない限り送られない）
+      if (!enabled && subject === d.subject && body === d.body) { subject = ''; body = ''; }
+      out[n] = { enabled: enabled, days: i.days.value.trim(), subject: subject, body: body };
+    });
+    return out;
+  }
+  function renderSteps() {
+    var f = state.data.follow || {}, steps = f.steps || {}, defs = f.step_defaults || {};
+    $('f-steps-since').textContent = f.steps_since || '未設定（2通目を有効にして保存すると、その日が入ります）';
+    var host = $('f-steps'); host.textContent = '';
+    [2, 3].forEach(function (n) {
+      var s = steps[n] || {}, d = defs[n] || { subject: '', body: '' };
+      var det = el('details', 'step-card'); det.setAttribute('data-step', String(n)); if (s.enabled) det.open = true;
+      det.appendChild(el('summary', null, n + '通目' + (s.enabled ? '（有効）' : '（無効）')));
+      var line = el('label', 'enabled-line'); var cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 's-enabled'; cb.checked = !!s.enabled;
+      line.appendChild(cb); line.appendChild(document.createTextNode(' ' + n + '通目を送る')); det.appendChild(line);
+      det.appendChild(el('label', null, n + '通目を送るまでの日数（出荷日から。' + (n === 2 ? '1通目の日数より大きく60以下' : '2通目の日数より大きく90以下') + '）'));
+      var days = document.createElement('input'); days.type = 'number'; days.min = '1'; days.max = n === 2 ? '60' : '90'; days.step = '1'; days.className = 's-days'; days.value = s.days || ''; det.appendChild(days);
+      det.appendChild(el('label', null, '件名（120字以内）'));
+      var sub = document.createElement('input'); sub.type = 'text'; sub.maxLength = 120; sub.className = 's-subject'; sub.value = s.subject || d.subject; det.appendChild(sub);
+      det.appendChild(el('label', null, '本文（5000字以内）'));
+      var body = document.createElement('textarea'); body.rows = 8; body.maxLength = 5000; body.className = 's-body'; body.value = s.body || d.body; det.appendChild(body);
+      var row = el('div', 'row'), pv = el('button', 'secondary', 'プレビュー'), ts = el('button', 'secondary', 'テスト送信（店舗の登録メール宛て）');
+      pv.type = 'button'; ts.type = 'button'; row.appendChild(pv); row.appendChild(ts); det.appendChild(row);
+      var out = el('pre', 'pv'); out.hidden = true; det.appendChild(out);
+      var msg = el('p', 'msg'); msg.setAttribute('role', 'status'); det.appendChild(msg);
+      var setM = function (text, ok) { msg.textContent = text; msg.className = 'msg ' + (ok ? 'ok' : 'err'); };
+      cb.addEventListener('change', function () {
+        if (cb.checked && !days.value) {   // 日数が空なら見本の値を入れる（1通目の日数から見た目安）
+          var d1 = Number($('f-delay').value) || 0;
+          days.value = String(Math.min(n === 2 ? 60 : 90, n === 2 ? d1 + 7 : (Number(stepInputs(2).days.value) || d1) + 7));
+        }
+      });
+      var draft = function () { return { subject: sub.value, body: body.value }; };
+      pv.addEventListener('click', function () {
+        callApi('preview_store_mail', { type: 'follow' + n, draft: draft() }).then(function (r) {
+          if (!r.ok) { setM(errText(r), false); return; }
+          out.textContent = '件名: ' + r.subject + '\n\n' + r.body; out.hidden = false; setM('サンプルデータで組み立てたプレビューです（未保存の入力内容で表示）。', true);
+        }).catch(function (e) { setM('通信に失敗しました: ' + e.message, false); });
+      });
+      ts.addEventListener('click', function () {
+        callApi('send_store_test_mail', { type: 'follow' + n, draft: draft() }).then(function (r) {
+          if (!r.ok) { setM(errText(r), false); return; }
+          setM(r.dry_run ? 'テスト送信の確認のみ行いました（この店舗は送信停止中のため、実際には送っていません）。' : (r.to + ' にテストメールを送りました。'), true);
+        }).catch(function (e) { setM('通信に失敗しました: ' + e.message, false); });
+      });
+      host.appendChild(det);
+    });
+  }
+
+  // ----- 送信除外 -----
+  function renderExclusion() {
+    var x = state.data.exclusion || {};
+    $('e-items').value = x.item_codes || ''; $('e-min').value = x.min_amount ? String(x.min_amount) : ''; $('e-repeat').value = x.repeat_suppress_days ? String(x.repeat_suppress_days) : '';
+  }
+  $('e-save').addEventListener('click', async function () {
+    try {
+      var r = await callApi('save_store_settings', { exclusion: { item_codes: $('e-items').value, min_amount: $('e-min').value.trim(), repeat_suppress_days: $('e-repeat').value.trim() } });
+      if (!r.ok) { setMsg('e-msg', errText(r), false); return; }
+      setMsg('e-msg', '保存しました。', true); refresh();
+    } catch (e) { netErr('e-msg')(e); }
+  });
   async function previewMail(type, tierNo, draft, boxId, msgId) {
     var r = await callApi('preview_store_mail', { type: type, tier_no: tierNo, draft: draft });
     var box = $(boxId) || boxId;
@@ -120,13 +200,15 @@
   }
   $('f-preview').addEventListener('click', function () { var p = followPayload(); previewMail('follow', null, { subject: p.subject, body: p.body }, 'f-pv', 'f-msg').catch(netErr('f-msg')); });
   $('f-test').addEventListener('click', function () { var p = followPayload(); testMail('follow', null, { subject: p.subject, body: p.body }, 'f-msg').catch(netErr('f-msg')); });
-  $('f-save').addEventListener('click', async function () {
+  async function saveFollow() {
     try {
       var r = await callApi('save_store_settings', { follow: followPayload() });
       if (!r.ok) { setMsg('f-msg', errText(r), false); return; }
       setMsg('f-msg', '保存しました。' + (r.warnings && r.warnings.length ? ' 注意: ' + r.warnings.join('、') : ''), true); refresh();
     } catch (e) { netErr('f-msg')(e); }
-  });
+  }
+  $('f-save').addEventListener('click', saveFollow);
+  $('f-save2').addEventListener('click', saveFollow);
   function netErr(id) { return function (e) { setMsg(id, '通信に失敗しました: ' + e.message, false); }; }
 
   // ===== レビューお礼 =====
@@ -297,6 +379,6 @@
     } catch (e) { netErr('l-msg')(e); }
   });
 
-  function renderAll() { renderVars(); renderFollow(); renderReview(); }
+  function renderAll() { renderVars(); renderFollow(); renderSteps(); renderExclusion(); renderReview(); }
   if (location.hash === '#sync') { /* ログイン後に切り替える */ }
 })();

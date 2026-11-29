@@ -20,13 +20,24 @@ const FOLLOW_DELAY_MAX_ = 30;
 const TOS_COUPON_VERSION_ = '1.3';   // 段階別クーポンの保存に必要な規約バージョン
 
 // 画面・プレビューに出す使える変数（{{...}} が正式。{coupon_url} {rating} は単括弧でも書ける）
-const TIER_MAIL_VARIABLES_ = ['buyer_name', 'shop_name', 'ship_date', 'shop_signature', 'review_url', 'rating', 'coupon_url'];
+const TIER_MAIL_VARIABLES_ = ['buyer_name', 'shop_name', 'ship_date', 'shop_signature', 'review_url', 'order_history_url', 'rating', 'coupon_url'];
 
+// 履歴（settings_history）の対象キー。送信除外・フォロー2通目3通目のキーも含める
 const REVIEW_TIER_SETTING_KEYS_ = (function () {
-  const keys = ['follow_delay_days', 'review_tier_count', 'review_tier_b1', 'review_tier_b2', 'tier_coupon_diff_agreed_at', 'tier_coupon_diff_agreed_by'];
+  const keys = ['follow_delay_days', 'review_tier_count', 'review_tier_b1', 'review_tier_b2', 'tier_coupon_diff_agreed_at', 'tier_coupon_diff_agreed_by',
+    'exclude_item_codes', 'follow_min_amount', 'follow_repeat_suppress_days', 'follow_steps_since'];
   for (let n = 1; n <= TIER_MAX_; n++) ['enabled', 'subject', 'body', 'coupon_url'].forEach(f => keys.push(`tier${n}_${f}`));
+  [2, 3].forEach(n => ['enabled', 'days', 'subject', 'body'].forEach(f => keys.push(`follow_step${n}_${f}`)));
   return keys;
 })();
+
+// フォロー2通目・3通目の画面初期表示用の文面（settings に値が無いときだけ画面が使う。保存されるまで送られない）。レビュー投稿に特典を結びつける表現は入れない
+const FOLLOW_STEP_DEFAULTS_ = {
+  2: { subject: '【{{shop_name}}】その後、商品の調子はいかがでしょうか',
+       body: '{{buyer_name}} 様\n\n{{shop_name}}です。{{ship_date}}に発送した商品は、その後いかがでしょうか。\nお気づきの点やご不明な点がございましたら、お気軽に下記までご連絡ください。\n\n---\n{{shop_signature}}' },
+  3: { subject: '【{{shop_name}}】ご感想をお聞かせください',
+       body: '{{buyer_name}} 様\n\n{{shop_name}}です。ご購入いただいた商品はいかがでしたでしょうか。\nよろしければ、楽天市場のレビューでご感想をお聞かせください。いただいたお声は、商品づくりと店づくりの参考にさせていただきます。\nご注文の購入履歴はこちらです。\n{{order_history_url}}\n\n---\n{{shop_signature}}' },
+};
 
 // ===== 区切りの検証と★→段階の対応 =====
 
@@ -227,9 +238,59 @@ function agreeTermsStore_(tenantId, payload) {
 }
 
 /**
+ * フォロー2通目・3通目の入力検証（書き込みはしない）。
+ *  steps: { 2:{enabled,days,subject,body}, 3:{...} } か undefined（省略＝既存値を変えない）。d1: 1通目の日数。cur: 現在の settings（キー→値）
+ * 戻り値: { ok:true, writes:{key:value}, texts:[{label,text}] } | { ok:false, error }
+ *  エラー: bad_steps / bad_step2_days / bad_step3_days / step3_requires_step2 / step{N}_text_required / step{N}_subject_too_long / step{N}_body_too_long
+ *  step2 を有効にしたとき follow_steps_since が空なら今日(JST)を自動で入れる（有効化日より前の発送分に一斉に2通目が飛ばないように）。入っている値は変えない。
+ */
+function validateFollowStepsPayload_(steps, d1, cur) {
+  const writes = {}, texts = [], eff = {};
+  const isInt = v => typeof v === 'number' ? Number.isInteger(v) : /^\d+$/.test(String(v));
+  if (steps !== undefined && (steps === null || typeof steps !== 'object')) return { ok: false, error: 'bad_steps' };
+  [2, 3].forEach(n => {
+    const c = { enabled: isTrueStr_(cur[`follow_step${n}_enabled`]), days: cur[`follow_step${n}_days`] === undefined || cur[`follow_step${n}_days`] === '' ? null : Number(cur[`follow_step${n}_days`]) };
+    eff[n] = c;
+  });
+  for (let k = 0; k < 2; k++) {
+    const n = k + 2;
+    const s = steps ? (steps[n] !== undefined ? steps[n] : steps[String(n)]) : undefined;
+    if (s === undefined) continue;
+    if (s === null || typeof s !== 'object') return { ok: false, error: 'bad_steps' };
+    const enabled = s.enabled === true || s.enabled === 'true';
+    const hasDays = !(s.days === undefined || s.days === null || String(s.days).trim() === '');
+    const dv = !hasDays ? null : (typeof s.days === 'number' ? s.days : String(s.days).trim());
+    if (hasDays && !isInt(dv)) return { ok: false, error: `bad_step${n}_days` };
+    const days = hasDays ? Number(dv) : null;
+    const subject = typeof s.subject === 'string' ? s.subject : '', body = typeof s.body === 'string' ? s.body : '';
+    if (enabled || subject !== '' || body !== '') {
+      const tv = validateMailText_(subject, body);
+      if (!tv.ok) return { ok: false, error: `step${n}_${tv.error}` };
+    }
+    writes[`follow_step${n}_enabled`] = enabled ? 'true' : 'false';
+    writes[`follow_step${n}_days`] = days === null ? '' : String(days);
+    writes[`follow_step${n}_subject`] = subject;
+    writes[`follow_step${n}_body`] = body;
+    texts.push({ label: `フォロー${n}通目`, text: subject }, { label: `フォロー${n}通目`, text: body });
+    eff[n] = { enabled: enabled, days: days };
+  }
+  // 有効な通は、省略された通（既存値）も含めて整合を確認する
+  if (eff[2].enabled) {
+    if (eff[2].days === null || !Number.isInteger(eff[2].days) || eff[2].days <= d1 || eff[2].days > FOLLOW_STEP_DAYS_MAX_[2]) return { ok: false, error: 'bad_step2_days' };
+  }
+  if (eff[3].enabled) {
+    if (!eff[2].enabled) return { ok: false, error: 'step3_requires_step2' };
+    if (eff[3].days === null || !Number.isInteger(eff[3].days) || eff[3].days <= eff[2].days || eff[3].days > FOLLOW_STEP_DAYS_MAX_[3]) return { ok: false, error: 'bad_step3_days' };
+  }
+  if (eff[2].enabled && String(cur.follow_steps_since || '').trim() === '') writes.follow_steps_since = tierNowJst_().slice(0, 10);
+  return { ok: true, writes: writes, texts: texts };
+}
+
+/**
  * 店舗設定の保存。payload の形:
- *  { follow:{delay_days,subject,body}, review:{tier_count,b1,b2,tiers:{1:{enabled,subject,body,coupon_url},...}}, confirm_diff_coupon:bool }
- * どちらか（follow / review）だけを送ってもよい。戻り値: { ok:true, warnings, history_id } | { ok:false, error, fields? }
+ *  { follow:{delay_days,subject,body,steps?:{2:{enabled,days,subject,body},3:{...}}}, review:{tier_count,b1,b2,tiers:{1:{enabled,subject,body,coupon_url},...}},
+ *    exclusion?:{item_codes,min_amount,repeat_suppress_days}, confirm_diff_coupon:bool }
+ * follow / review / exclusion のどれか（複数可）だけを送ってもよい。戻り値: { ok:true, warnings, history_id } | { ok:false, error, fields? }
  */
 function saveStoreSettings_(tenantId, payload, savedBy) {
   payload = payload || {};
@@ -250,6 +311,32 @@ function saveStoreSettings_(tenantId, payload, savedBy) {
     writes.follow_delay_days = String(Number(d));
     followTpl = { subject: f.subject, body: f.body };
     [f.subject, f.body].forEach(s => findUnknownTierPlaceholders_(s).forEach(u => warnings.push(`不明な変数 ${u}（フォローメール）`)));
+
+    // 2通目・3通目（f.steps を省略したら既存値は変えない）
+    const sv = validateFollowStepsPayload_(f.steps, Number(d), settingMap_(tenantId));
+    if (!sv.ok) return { ok: false, error: sv.error };
+    Object.keys(sv.writes).forEach(k => { writes[k] = sv.writes[k]; });
+    sv.texts.forEach(s => findUnknownTierPlaceholders_(s.text).forEach(u => warnings.push(`不明な変数 ${u}（${s.label}）`)));
+  }
+
+  // --- A2. 送信除外（フォローメールにだけ効く） ---
+  if (payload.exclusion !== undefined) {
+    const e = payload.exclusion || {};
+    if (e.item_codes !== undefined) {
+      const p = parseFollowItemCodes_(e.item_codes);
+      if (!p.ok) return { ok: false, error: 'bad_item_codes' };
+      writes.exclude_item_codes = p.codes.join(',');
+    }
+    if (e.min_amount !== undefined) {
+      const p = parseFollowIntRange_(e.min_amount, FOLLOW_MIN_AMOUNT_MAX_);
+      if (!p.ok) return { ok: false, error: 'bad_min_amount' };
+      writes.follow_min_amount = p.value > 0 ? String(p.value) : '';
+    }
+    if (e.repeat_suppress_days !== undefined) {
+      const p = parseFollowIntRange_(e.repeat_suppress_days, FOLLOW_REPEAT_DAYS_MAX_);
+      if (!p.ok) return { ok: false, error: 'bad_repeat_days' };
+      writes.follow_repeat_suppress_days = p.value > 0 ? String(p.value) : '';
+    }
   }
 
   // --- B/C. レビューお礼 ---
@@ -332,9 +419,16 @@ function getStoreSettings_(tenantId) {
     tiers[n] = { enabled: isTrueStr_(m[`tier${n}_enabled`]), subject: m[`tier${n}_subject`] || '', body: m[`tier${n}_body`] || '', coupon_url: m[`tier${n}_coupon_url`] || '' };
   }
   const cfg = getReviewTierConfig_(tenantId);
+  const steps = {};
+  [2, 3].forEach(n => {
+    steps[n] = { enabled: isTrueStr_(m[`follow_step${n}_enabled`]), days: Number(m[`follow_step${n}_days`]) || null, subject: m[`follow_step${n}_subject`] || '', body: m[`follow_step${n}_body`] || '' };
+  });
+  const rules = getFollowExclusionRules_(tenantId);
   return {
     ok: true,
-    follow: { delay_days: Number(currentFollowDelay_(tenantId)) || null, subject: f ? f.subject : '', body: f ? f.body : '' },
+    follow: { delay_days: Number(currentFollowDelay_(tenantId)) || null, subject: f ? f.subject : '', body: f ? f.body : '',
+      steps: steps, steps_since: m.follow_steps_since || '', step_defaults: FOLLOW_STEP_DEFAULTS_ },
+    exclusion: { item_codes: String(m.exclude_item_codes || ''), min_amount: rules.min_amount || 0, repeat_suppress_days: rules.repeat_days || 0 },
     review: { configured: !!cfg, tier_count: cfg ? cfg.count : 2, b1: cfg ? cfg.b1 : 3, b2: cfg ? cfg.b2 : null, tiers: tiers },
     variables: TIER_MAIL_VARIABLES_,
     terms: { current: TERMS_VERSION, agreed: latestTermsVersionFor_(tenantId), coupon_ok: hasAgreedCouponTerms_(tenantId) },
@@ -347,7 +441,8 @@ function getStoreSettings_(tenantId) {
 function sampleMailVars_(tenantId) {
   let shop = '', sig = '';
   try { const c = getRmsCredentials(tenantId); shop = c.shop_name; sig = c.shop_signature; } catch (e) { shop = 'サンプルショップ'; sig = ''; }
-  return { buyer_name: 'テスト太郎', shop_name: shop, ship_date: formatShipDateJa_(new Date()), shop_signature: sig, review_url: buildReviewUrl_('000000-00000000-0000000000') };
+  return { buyer_name: 'テスト太郎', shop_name: shop, ship_date: formatShipDateJa_(new Date()), shop_signature: sig, review_url: buildReviewUrl_('000000-00000000-0000000000'),
+    order_history_url: buildOrderHistoryUrl_(new Date()) };
 }
 
 /** 保存済みの設定でサンプル文面を組み立てる（編集中の未保存内容は payload.draft で上書き可。保存はしない） */
@@ -357,6 +452,14 @@ function buildStoreMail_(tenantId, type, tierNo, draft) {
     const f = draft || getTenantTemplateRaw_(tenantId, 'follow_v1');
     if (!f) return { ok: false, error: 'template_missing' };
     return { ok: true, subject: renderTemplate_(normalizeTierText_(f.subject), vars), body: renderTemplate_(normalizeTierText_(f.body), vars) };
+  }
+  if (type === 'follow2' || type === 'follow3') {
+    // 実際の送信（sendFollowStepMail_）と同じく normalizeTierText_ は通さない。保存済みの文面（draft があれば編集中の内容）で組み立てる
+    const sn = type === 'follow2' ? 2 : 3;
+    const m = settingMap_(tenantId);
+    const f = draft ? { subject: String(draft.subject || ''), body: String(draft.body || '') } : { subject: m[`follow_step${sn}_subject`] || '', body: m[`follow_step${sn}_body`] || '' };
+    if (f.subject.trim() === '' && f.body.trim() === '') return { ok: false, error: 'template_missing' };
+    return { ok: true, subject: renderTemplate_(f.subject, vars), body: renderTemplate_(f.body, vars) };
   }
   if (type === 'review') {
     const n = Number(tierNo);
@@ -391,11 +494,13 @@ function sendStoreTestMail(tenantId, type, tierNo, draft) {
     return { ok: true, dry_run: true, to: to, subject: subject };
   }
   const runId = Utilities.getUuid().replace(/-/g, '').substring(0, 8);
-  const recordType = (type === 'follow' ? 'follow_test_' : 'review_thanks_test_') + runId;
+  const isFollow = type === 'follow' || type === 'follow2' || type === 'follow3';
+  const recordType = (isFollow ? 'follow_test_' : 'review_thanks_test_') + runId;
+  const templateId = type === 'follow' ? 'follow_v1' : (type === 'follow2' ? 'follow_step2' : (type === 'follow3' ? 'follow_step3' : `review_tier${Number(tierNo)}`));
   try {
     sendViaBridge_(tenantId, to, creds.from_email, creds.from_name, subject, mail.body, '', creds.reply_to, '');
     const sends = getTenantSpreadsheet(tenantId).getSheetByName('sends');
-    if (sends) recordSendWithExtras_(sends, `test-${runId}`, '', recordType, type === 'follow' ? 'follow_v1' : `review_tier${Number(tierNo)}`, 'sent', type === 'review' ? { tier_no: Number(tierNo) } : {});
+    if (sends) recordSendWithExtras_(sends, `test-${runId}`, '', recordType, templateId, 'sent', type === 'review' ? { tier_no: Number(tierNo) } : {});
     return { ok: true, dry_run: false, to: to };
   } catch (e) { return { ok: false, error: 'send_failed' }; }
 }

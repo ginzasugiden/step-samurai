@@ -223,7 +223,20 @@ function render(d) {
 
   fillTable('t-items', d.top_items.map(i => [i.name, num(i.orders), yen(i.sales)]));
   fillTable('t-prefs', d.top_prefectures.map(p => [p.name, num(p.orders)]));
+  renderReviewProgram(d.review_program);
   fillTable('t-monthly', d.monthly.map(m => [m.ym, num(m.orders), yen(m.goods_sales), yen(m.sales), num(m.new), num(m.repeat), num(m.unknown), num(m.reviews), num(m.follow_sent)]));
+}
+
+// レビュー施策の効果（月別）。review_program が無い旧レスポンスでは空表にする
+const rpRate = v => (v === null || v === undefined) ? '-' : `${v}%`;
+const rpAvg = v => (v === null || v === undefined) ? '-' : String(v);
+const rpRow = r => [r.ym === 'total' ? '合計' : r.ym, num(r.follow_sent), num(r.reviews), rpRate(r.post_rate), rpAvg(r.avg_rating),
+  num(r.stars[4]), num(r.stars[3]), num(r.stars[2]), num(r.stars[1]), num(r.stars[0]), num(r.thanks_sent)];
+function renderReviewProgram(rp) {
+  if (!rp) { fillTable('t-review-program', []); return; }
+  fillTable('t-review-program', rp.monthly.map(rpRow).concat([rpRow(rp.total)]));
+  const last = document.querySelector('#t-review-program tbody tr:last-child');
+  if (last) last.style.fontWeight = 'bold';
 }
 
 function chart(id, config) {
@@ -261,6 +274,11 @@ document.getElementById('csv-btn').addEventListener('click', () => {
   lines.push('');
   lines.push(['月', '受注', '売上(商品代金)', '請求総額', '新規', 'リピート', '不明', 'レビュー', 'フォロー送信'].map(esc).join(','));
   d.monthly.forEach(m => lines.push([m.ym, m.orders, m.goods_sales, m.sales, m.new, m.repeat, m.unknown, m.reviews, m.follow_sent].map(esc).join(',')));
+  if (d.review_program) {
+    lines.push('');
+    lines.push(['\u6708', '\u30D5\u30A9\u30ED\u30FC\u9001\u4FE1\u6570', '\u30EC\u30D3\u30E5\u30FC\u4EF6\u6570', '\u6295\u7A3F\u7387(%)', '\u5E73\u5747\u2605', '\u26055', '\u26054', '\u26053', '\u26052', '\u26051', '\u304A\u793C\u9001\u4FE1\u6570'].map(esc).join(','));
+    d.review_program.monthly.concat([d.review_program.total]).forEach(r => lines.push([r.ym === 'total' ? '\u5408\u8A08' : r.ym, r.follow_sent, r.reviews, r.post_rate, r.avg_rating, r.stars[4], r.stars[3], r.stars[2], r.stars[1], r.stars[0], r.thanks_sent].map(esc).join(',')));
+  }
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

@@ -69,3 +69,30 @@ Script Properties の**実際の値**は Apps Script のプロパティストア
 | 対象期間の開始日を変える | Script Properties `GO_LIVE_DATE` | 不要 |
 | 何日後にフォローメールを送るか（現在5日固定） | `mailer.gs:187`, `coupon_engine.gs:107` のマジックナンバー`5` | 必要（コード変更） |
 | クーポン割引額・条件 | `coupon_engine.gs`の`COUPON_RULES`、または`COUPON_RULES__<tenantId>`プロパティ | 前者は必要、後者は不要 |
+
+## 5. 購入履歴URL `{{order_history_url}}`（フォロー・レビューお礼の文面で使える変数）
+
+- 形式: `https://order.my.rakuten.co.jp/purchase-history/order-list?order_year=YYYY&order_month=MM`
+  - YYYY / MM は **その注文の注文日**（orders.order_date、日本時間）の年と月。月は2桁ゼロ埋め（例: 2026年1月 → `order_month=01`）。
+  - 組み立ては `gas/src/mailer.gs` の `buildOrderHistoryUrl_(orderDate)`。フォローメール（1〜3通目）・レビューお礼（★段階別を含む）・プレビュー・テスト送信のすべてで使える。プレビュー・テスト送信は「今日の日付」の年月で作る。
+- フォールバック: 注文日が空・不正（実在しない日付など）のときは、購入履歴トップ `https://order.my.rakuten.co.jp/`（`ORDER_HISTORY_TOP_URL_`）を返す。同梱チラシ（`webui/flyer.html`）の QR のリンク先もこのトップ URL。
+- 根拠と未確認事項:
+  - 楽天の公式仕様書としては**公開されていない**。購入履歴一覧 `/purchase-history/order-list` に `order_year` `order_month` を付けるとその年月の注文だけが表示される、という形式は、他社ツールの公開リリースノート（https://coupon.greenwich.co.jp/functions/9997）にある記載例 `…/purchase-history/order-list?order_year=2022&order_month=01` で確認した。
+  - 購入履歴はログインが必要なページのため、**当方では実際の画面遷移を確認できていない**。本番で使う前に、人がスマホ・PC の両方でこの URL を開き、ログイン後に該当の年月の購入履歴が出ることを確認すること。楽天側の仕様変更で動かなくなる可能性もある（その場合は文面から `{{order_history_url}}` を外せばよい）。
+- 既定の文面（フォロー1通目・レビューお礼）にはこの変数を入れていない。使いたい店舗が、メール設定画面の「使える変数」から文面に書き足す（未設定の店舗の送信内容・送信日は変わらない）。
+
+## 6. 送信除外とフォローメール2通目・3通目（2026-11 追加。すべて既定オフ）
+
+追加した settings キー（すべて既定は空＝従来どおり。`editable_by_tenant=FALSE`、店舗は `save_store_settings` 経由でだけ書ける。変更は `settings_history` に残る）:
+
+| キー | 内容 |
+|---|---|
+| `exclude_item_codes` | フォローメールを送らない商品管理番号（カンマ区切り・200件・各1〜64文字の英数字と `-` `_`）。orders.item_code（注文の**1つ目の商品**だけ保存されている）と完全一致（大文字小文字無視） |
+| `follow_min_amount` | この金額未満の注文は送らない（0〜9999999）。orders.amount が空・数値でない注文は判定できないので除外しない |
+| `follow_repeat_suppress_days` | 同じ buyer_key へ別の注文で直近この日数以内に follow / follow2 / follow3 を送信済みなら、**1通目**を送らない（0〜365） |
+| `follow_step{2,3}_enabled` `_days` `_subject` `_body` | 2通目・3通目。日数は発送日から。2通目は「1通目の日数より大きく60以下」、3通目は「2通目より大きく90以下」。3通目は2通目が有効なときだけ有効 |
+| `follow_steps_since` | 2通目以降の対象にする発送日の下限。**空なら2通目以降は一切送らない**。店舗が2通目を初めて有効にして保存したとき、空なら今日(JST)が入り、以後は店舗の保存では変わらない |
+
+- 送信除外はフォローメール（1〜3通目）にだけ効き、レビューお礼には効かない。2通目・3通目には商品・金額の除外だけを適用する（再送抑止は1通目にだけ）。キャンセル注文は常に除外（変更不可）。返品・交換は楽天の受注データに状態が無いので、店舗が「除外注文」へ注文番号を登録する。
+- 2通目・3通目の送信条件（すべて）: go_live_date 以降の発送・cancelled でない・除外注文でない・商品/金額の除外に当たらない・発送日 ≧ `follow_steps_since`・発送から N 日経過・前の通が送信済み（2通目は type `follow`、3通目は `follow2`）・自分の type（`follow2` / `follow3`）が未送信・その注文にレビューが無い（reviews に削除されていないレビューが無く、orders.review_linked も true でない）。
+- sends の記録: type `follow2` / `follow3`、template_id `follow_step2` / `follow_step3`。1〜3通目の合計で `max_sends_per_run` を共有する。`dry_run` 中はログのみ。

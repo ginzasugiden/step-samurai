@@ -48,6 +48,7 @@
     <nav class="tabs" role="tablist">
       <button type="button" class="tab-btn active" data-tab="follow" role="tab">フォローメール</button>
       <button type="button" class="tab-btn" data-tab="review" role="tab">レビューお礼</button>
+      <button type="button" class="tab-btn" data-tab="exclude" role="tab">送信除外</button>
       <button type="button" class="tab-btn" data-tab="sync" role="tab">取り込み状況</button>
       <button type="button" class="tab-btn" data-tab="license" role="tab">楽天APIキーの期限</button>
     </nav>
@@ -62,14 +63,41 @@
       <input id="f-subject" type="text" maxlength="120">
       <label for="f-body">本文（5000字以内）</label>
       <textarea id="f-body" rows="12" maxlength="5000"></textarea>
-      <div class="vars-box"><strong>使える変数:</strong> <span class="vars-list"></span></div>
+      <div class="vars-box"><strong>使える変数:</strong> <span class="vars-list"></span><br><span class="hint">{{order_history_url}}＝楽天の購入履歴（その注文の年月）へのURLです。</span></div>
       <div class="row">
         <button type="button" id="f-preview" class="secondary">プレビュー</button>
         <button type="button" id="f-test" class="secondary">テスト送信（店舗の登録メール宛て）</button>
         <button type="button" id="f-save">保存</button>
       </div>
       <pre id="f-pv" class="pv" hidden></pre>
+
+      <h3>2通目・3通目</h3>
+      <p class="hint">レビューを書いてくださった注文には2通目以降を送りません。有効にした日以降に発送した注文が対象です（開始日: <span id="f-steps-since">未設定</span>）。初期状態では1通目のみ送ります。</p>
+      <div id="f-steps"></div>
+      <div class="row"><button type="button" id="f-save2">保存（1通目・2通目・3通目）</button></div>
       <p id="f-msg" class="msg" role="status"></p>
+    </section>
+
+    <!-- 送信除外 -->
+    <section id="tab-exclude" class="tab-panel">
+      <h2>送信除外（フォローメール）</h2>
+      <p class="hint">この設定はフォローメール（1通目・2通目・3通目）にだけ効きます。レビューお礼メールには効きません。空欄・0 のままなら、何も除外しません。</p>
+
+      <label for="e-items">商品管理番号（カンマ区切り・200件まで）</label>
+      <textarea id="e-items" rows="3" maxlength="14000" placeholder="例: item-001, gift_set-02"></textarea>
+      <p class="hint">商品管理番号は半角英数字と - _ のみ（1つ64文字まで）。大文字小文字は区別しません。注文には1つ目の商品の管理番号だけが保存されているため、<strong>判定は注文の1つ目の商品</strong>で行います（2つ目以降の商品は見ません）。</p>
+
+      <label for="e-min">この金額（円）未満の注文には送らない</label>
+      <input id="e-min" type="number" min="0" max="9999999" step="1" inputmode="numeric" placeholder="空欄・0 で制限なし">
+
+      <label for="e-repeat">同じお客様へ、直近この日数以内に送った場合は1通目を送らない（日）</label>
+      <input id="e-repeat" type="number" min="0" max="365" step="1" inputmode="numeric" placeholder="空欄・0 で抑止なし">
+      <p class="hint">別の注文で、同じお客様にフォローメール（1〜3通目のいずれか）を送ってから、ここで指定した日数以内の注文には、1通目を送りません。日数が過ぎると送られます。</p>
+
+      <p class="hint">キャンセルされた注文は、常に送りません（変更できません）。返品・交換の注文は、<a href="index.html">管理画面</a>の「除外注文」タブに注文番号を登録してください。</p>
+
+      <div class="row"><button type="button" id="e-save">保存</button></div>
+      <p id="e-msg" class="msg" role="status"></p>
     </section>
 
     <!-- レビューお礼 -->

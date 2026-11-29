@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta name="robots" content="noindex, nofollow">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>step-samurai 同梱チラシ</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="flyer.css">
+<style id="page-size">@page { size: A4; margin: 0; }</style>
+</head>
+<body>
+
+<div id="login-screen" class="screen no-print">
+  <div class="login-box">
+    <h1>step-samurai 同梱チラシ</h1>
+    <p class="hint">管理画面と同じ店舗ID・パスワードでログインします。このページを閉じると再ログインが必要です（ブラウザには保存されません）。</p>
+
+    <label for="tenant-id">店舗ID</label>
+    <input id="tenant-id" type="text" placeholder="例: tokyoflower" autocomplete="username" autocapitalize="off">
+
+    <label for="password">パスワード</label>
+    <input id="password" type="password" autocomplete="current-password">
+
+    <button type="button" id="login-btn">ログイン</button>
+
+    <details class="adv"><summary>API のURLを変更する</summary>
+      <label for="api-url">API のURL</label>
+      <input id="api-url" type="text" placeholder="空なら既定のURLを使用" autocomplete="off">
+    </details>
+    <p id="login-error" class="error" hidden></p>
+    <p class="hint"><a href="index.html">管理画面へ</a></p>
+  </div>
+</div>
+
+<div id="app-screen" class="screen" hidden>
+  <header class="app-header no-print">
+    <h1>step-samurai 同梱チラシ</h1>
+    <div>
+      <a href="index.html" class="link-btn">管理画面</a>
+      <button type="button" id="logout-btn" class="secondary">ログアウト</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="flyer-controls no-print">
+      <p class="warn-box strong">レビューの投稿や高評価を条件に、クーポン・プレゼント・割引などの特典を約束する表現は、楽天市場のガイドラインや景品表示法に抵触するおそれがあります。文面を変更するときは、特典と引き換えにレビューを求める表現にならないようご注意ください。文面の内容は店舗様の責任で管理してください。</p>
+
+      <label for="fl-shop-input">店舗名</label>
+      <input id="fl-shop-input" type="text" maxlength="60" autocomplete="off">
+
+      <label for="fl-msg-input">お願い文</label>
+      <textarea id="fl-msg-input" rows="8" maxlength="600"></textarea>
+
+      <div class="row">
+        <div>
+          <label for="fl-size">用紙サイズ</label>
+          <select id="fl-size"><option value="A4">A4</option><option value="A5">A5</option></select>
+        </div>
+        <div>
+          <label for="fl-qr-url">QR のリンク先（固定）</label>
+          <input id="fl-qr-url" type="text" readonly>
+        </div>
+      </div>
+      <p class="hint">QR は楽天市場の購入履歴トップへ移動します。お客様が購入履歴から該当の注文を開き、商品レビューを書けます。</p>
+
+      <div class="row">
+        <button type="button" id="fl-print">印刷する（PDF 保存はブラウザの印刷から）</button>
+      </div>
+    </section>
+
+    <!-- 印刷されるのはこの枠の中だけ -->
+    <section class="sheet a4" id="fl-sheet" aria-label="チラシのプレビュー">
+      <h2 id="fl-shop" class="fl-shop"></h2>
+      <div id="fl-msg" class="fl-msg"></div>
+      <div id="fl-qr" class="fl-qr" role="img" aria-label="楽天市場の購入履歴の QR コード"></div>
+      <p class="fl-cap">楽天市場の購入履歴から、商品レビューを書けます</p>
+    </section>
+  </main>
+</div>
+
+<script src="config.js"></script>
+<script src="lib/qr.js"></script>
+<script src="flyer.js"></script>
+</body>
+</html>

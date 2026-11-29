@@ -44,6 +44,15 @@ function toJstDateString_(value) {
   return Utilities.formatDate(parsed, 'Asia/Tokyo', 'yyyy-MM-dd');
 }
 
+/** 'yyyy-MM-dd' が実在する暦日か（文字列のみ。月13・2月30日などは false） */
+function isValidYmdStr_(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s === null || s === undefined ? '' : s));
+  if (!m) return false;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
 /**
  * 発送日(shipDate: Date型/文字列いずれも可)が GO_LIVE_DATE（'yyyy-MM-dd'文字列）以降かどうかを
  * 正規化した日付文字列同士の比較で判定する（境界＝GO_LIVE_DATE当日は「含む」）。
@@ -63,7 +72,7 @@ function isOnOrAfterGoLiveDate_(shipDate, goLiveDateStr) {
 const KNOWN_TEMPLATE_PLACEHOLDERS_ = [
   'buyer_name', 'shop_name', 'ship_date', 'discount',
   'coupon_valid_until', 'coupon_get_url', 'shop_signature',
-  'review_url', 'rating', 'coupon_url',
+  'review_url', 'rating', 'coupon_url', 'order_history_url',
 ];
 
 /**
@@ -559,6 +568,20 @@ const TENANT_SETTING_DEFS_ = [
   { key: 'ext_status_at', value: '', description: '拡張機能が最後に状態を送ってきた日時（JST）', editable: 'FALSE' },
   { key: 'ext_version', value: '', description: '拡張機能のバージョン', editable: 'FALSE' },
   { key: 'ext_problem_since', value: '', description: '要対応になった時刻（正常に戻ると空に戻す。メール段階の起点）', editable: 'FALSE' },
+  // ---- 送信除外（フォローメールにだけ効く。空＝制限なし＝従来どおり） ----
+  { key: 'exclude_item_codes', value: '', description: 'フォローメールを送らない商品管理番号（カンマ区切り・最大200件。注文の1つ目の商品で判定）。空=除外なし', editable: 'FALSE' },
+  { key: 'follow_min_amount', value: '', description: 'この金額（円）未満の注文にはフォローメールを送らない（整数0〜9999999）。空・0=制限なし', editable: 'FALSE' },
+  { key: 'follow_repeat_suppress_days', value: '', description: '同じお客様（buyer_key）へ直近この日数以内にフォローメールを送信済みなら1通目を送らない（0〜365）。空・0=抑止なし', editable: 'FALSE' },
+  // ---- フォローメール 2通目・3通目（既定はすべて空＝1通のみ） ----
+  { key: 'follow_step2_enabled', value: '', description: 'フォローメール2通目を送るか(true/false)。空=送らない', editable: 'FALSE' },
+  { key: 'follow_step2_days', value: '', description: '2通目を送るまでの日数（発送日から。1通目の日数より大きく60以下）', editable: 'FALSE' },
+  { key: 'follow_step2_subject', value: '', description: 'フォローメール2通目の件名', editable: 'FALSE' },
+  { key: 'follow_step2_body', value: '', description: 'フォローメール2通目の本文', editable: 'FALSE' },
+  { key: 'follow_step3_enabled', value: '', description: 'フォローメール3通目を送るか(true/false)。2通目が有効なときだけ有効にできる。空=送らない', editable: 'FALSE' },
+  { key: 'follow_step3_days', value: '', description: '3通目を送るまでの日数（発送日から。2通目の日数より大きく90以下）', editable: 'FALSE' },
+  { key: 'follow_step3_subject', value: '', description: 'フォローメール3通目の件名', editable: 'FALSE' },
+  { key: 'follow_step3_body', value: '', description: 'フォローメール3通目の本文', editable: 'FALSE' },
+  { key: 'follow_steps_since', value: '', description: '2通目以降の対象にする発送日の下限(yyyy-MM-dd)。空なら2通目以降は一切送らない（2通目を初めて有効にした日に自動で入る）', editable: 'FALSE' },
 ];
 
 const MAX_SENDS_PER_RUN_DEFAULT_ = 50;

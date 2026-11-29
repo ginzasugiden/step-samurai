@@ -109,6 +109,9 @@ document.getElementById('logout-btn').addEventListener('click', () => {
   state.token = '';
   state.settings = [];
   state.templates = [];
+  orderListRows = [];
+  document.querySelector('#ol-table tbody').textContent = '';
+  document.getElementById('ol-csv-btn').disabled = true;
   document.getElementById('api-url').value = '';
   document.getElementById('api-token').value = '';
   document.getElementById('password').value = '';
@@ -194,6 +197,57 @@ document.getElementById('excluded-add-btn').addEventListener('click', () => {
   if (!v) { setExcludedMsg('注文番号を入力してください'); return; }
   changeExcluded('add_excluded_order', v, document.getElementById('excluded-add-btn'));
 });
+
+// ===== 受注・レビュー一覧タブ =====
+// 期間・レビュー有無を指定して list_orders_reviews を呼ぶ（読み取りのみ。個人情報は返らない）。表示は textContent のみ。CSV は orderlist.js の ssBuildCsv で端末内だけで作る。
+
+const ORDERLIST_ERRORS = { invalid_period: '期間が正しくありません', period_too_long: '期間が長すぎます（最大400日）', invalid_filter: 'レビューの絞り込みが正しくありません', unauthorized: 'ログインの有効期限が切れました。再ログインしてください' };
+let orderListRows = [];
+
+function ymdLocal(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
+function initOrderListDates() {
+  const to = new Date(), from = new Date(); from.setDate(from.getDate() - 89);
+  if (!document.getElementById('ol-to').value) document.getElementById('ol-to').value = ymdLocal(to);
+  if (!document.getElementById('ol-from').value) document.getElementById('ol-from').value = ymdLocal(from);
+}
+
+function renderOrderList(rows) {
+  const tbody = document.querySelector('#ol-table tbody');
+  tbody.textContent = '';
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    [r.order_number, r.order_date, r.ship_date, r.follow_sent_at, r.has_review ? 'あり' : 'なし', r.has_review ? r.rating : '', r.thanks_sent_at, r.tier_no].forEach(v => {
+      const td = document.createElement('td'); td.textContent = v === undefined || v === null ? '' : String(v); tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadOrderList() {
+  const msg = document.getElementById('ol-msg'), btn = document.getElementById('ol-show-btn'), csvBtn = document.getElementById('ol-csv-btn');
+  btn.disabled = true; msg.textContent = '読み込み中...';
+  try {
+    const res = await callApi('list_orders_reviews', { from: document.getElementById('ol-from').value, to: document.getElementById('ol-to').value, review: document.getElementById('ol-review').value });
+    if (!res.ok) { msg.textContent = ORDERLIST_ERRORS[res.error] || ('失敗しました: ' + res.error); return; }
+    orderListRows = res.rows || [];
+    renderOrderList(orderListRows);
+    csvBtn.disabled = orderListRows.length === 0;
+    msg.textContent = `${res.from} 〜 ${res.to}：${res.total}件` + (res.truncated ? `（新しい注文から ${orderListRows.length}件だけ表示しています。期間を狭めてください）` : '');
+  } catch (e) { msg.textContent = '通信エラー: ' + e.message; } finally { btn.disabled = false; }
+}
+
+document.getElementById('ol-show-btn').addEventListener('click', loadOrderList);
+document.getElementById('ol-csv-btn').addEventListener('click', () => {
+  if (!orderListRows.length) return;
+  const blob = new Blob([ssBuildCsv(orderListRows)], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `orders_reviews_${document.getElementById('ol-from').value}_${document.getElementById('ol-to').value}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+document.querySelector('.tab-btn[data-tab="orderlist"]').addEventListener('click', () => { initOrderListDates(); });
 
 // ===== 設定タブ =====
 

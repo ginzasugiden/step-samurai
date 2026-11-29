@@ -69,6 +69,7 @@ function normalizeReviews_(rows) {
     order_number: String(r.order_number || ''),
     rating:       Number(r.rating) || 0,
     posted_at:    analyticsDatetimeStr_(r.posted_at),
+    deleted_at:   analyticsDatetimeStr_(r.deleted_at),   // 削除済みレビュー（Webhook 取込の列。無ければ ''）。レビュー施策の効果（review_program）で除外する
   }));
 }
 

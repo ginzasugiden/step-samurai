@@ -54,6 +54,7 @@ function buildReviewThanksMailVars_(order, creds) {
     ship_date:      formatShipDateJa_(order.ship_date),
     shop_signature: creds.shop_signature,
     review_url:     buildReviewUrl_(order.order_number),
+    order_history_url: buildOrderHistoryUrl_(order.order_date),
   };
 }
 
@@ -170,6 +171,7 @@ function collectPendingReviewThanks_(tenantId) {
       buyer_key:    row[idx('buyer_key')],
       buyer_name:   row[idx('buyer_name')] || '',
       ship_date:    shipDate,
+      order_date:   idx('order_date') >= 0 ? row[idx('order_date')] : '',
       status:       row[idx('status')],
       review_rating:    rv.rating,
       review_posted_at: rv.posted_at,

@@ -367,9 +367,9 @@ t('CSV に値がある buyer_key / item_code / body は既存行でも更新す�
 });
 
 console.log('お礼メール: 本文・タイトル・商品名が空のレビューでも対象になる');
-t('テンプレート変数は buyer_name/shop_name/ship_date/shop_signature/review_url のみ。既定テンプレートは本文・タイトル・商品名を使わない', () => {
+t('テンプレート変数は buyer_name/shop_name/ship_date/shop_signature/review_url/order_history_url のみ。既定テンプレートは本文・タイトル・商品名を使わない', () => {
   const vars = ctx.buildReviewThanksMailVars_({ buyer_name: '山田', ship_date: '2026-09-03', order_number: ORD(1) }, { shop_name: 'S', shop_signature: 'sig' });
-  assert.deepEqual(Object.keys(vars).sort(), ['buyer_name', 'review_url', 'ship_date', 'shop_name', 'shop_signature']);
+  assert.deepEqual(Object.keys(vars).sort(), ['buyer_name', 'order_history_url', 'review_url', 'ship_date', 'shop_name', 'shop_signature']);
   const known = vm.runInContext('KNOWN_TEMPLATE_PLACEHOLDERS_', ctx); ['body', 'title', 'product_title', 'review_body', 'review_title'].forEach(k => assert.ok(!known.includes(k), k));
   const subj = vm.runInContext('REVIEW_THANKS_V1_SUBJECT_DEFAULT_', ctx), body = vm.runInContext('REVIEW_THANKS_V1_BODY_DEFAULT_', ctx);
   assert.deepEqual([...ctx.findUnknownPlaceholders_(subj + body)], []);

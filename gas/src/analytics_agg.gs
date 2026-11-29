@@ -222,5 +222,61 @@ function computeAnalytics_(orders, reviews, sends, coupons, opts) {
     top_items:      topItems,
     top_prefectures: topPrefs,
     warnings:       warnings,
+    review_program: computeReviewProgram_(reviews, sends, from, to),
   };
+}
+
+/**
+ * レビュー施策の効果（月別）。期間（from〜to・両端含む）内の月ごと。
+ *  follow_sent = sends の type==='follow' かつ result が sent で sent_at がその月（期間内の日のみ）
+ *  thanks_sent = 同様に type==='review_thanks'
+ *  reviews     = posted_at がその月のレビュー件数（deleted_at 有りは除外。注文との突合は不要）
+ *  stars       = ★1〜★5 の件数（rating 1〜5 のみ）。avg_rating は ★1〜5 のレビューの平均（小数2桁、無ければ null）
+ *  post_rate   = reviews ÷ follow_sent（%・小数1桁。follow_sent が 0 なら null）。同じ月の送信数と投稿数の比であり、送った注文の追跡ではない
+ */
+function computeReviewProgram_(reviews, sends, from, to) {
+  const blank = ym => ({ ym: ym, follow_sent: 0, reviews: 0, post_rate: null, avg_rating: null, stars: [0, 0, 0, 0, 0], thanks_sent: 0 });
+  const rows = {};
+  const months = [];
+  if (from && to && from <= to) {
+    let y = +from.slice(0, 4), m = +from.slice(5, 7);
+    const ey = +to.slice(0, 4), em = +to.slice(5, 7);
+    while (y < ey || (y === ey && m <= em)) {
+      const ym = `${y}-${String(m).padStart(2, '0')}`;
+      rows[ym] = blank(ym); months.push(ym);
+      m++; if (m > 12) { m = 1; y++; }
+    }
+  }
+  const inPeriod = d => d && d >= from && d <= to;
+  const sentCount = (type, field) => sends.forEach(s => {
+    if (s.type !== type || String(s.result || '').toLowerCase() !== 'sent') return;
+    const d = aggDateOnly_(s.sent_at);
+    if (inPeriod(d) && rows[d.slice(0, 7)]) rows[d.slice(0, 7)][field]++;
+  });
+  sentCount('follow', 'follow_sent');
+  sentCount('review_thanks', 'thanks_sent');
+  reviews.forEach(r => {
+    if (String(r.deleted_at || '').trim() !== '') return;
+    const d = aggDateOnly_(r.posted_at);
+    if (!inPeriod(d) || !rows[d.slice(0, 7)]) return;
+    const row = rows[d.slice(0, 7)];
+    row.reviews++;
+    const rating = Math.round(Number(r.rating));
+    if (rating >= 1 && rating <= 5) row.stars[rating - 1]++;
+  });
+  const finish = row => {
+    const n = row.stars.reduce((s, c) => s + c, 0);
+    row.avg_rating = n ? Math.round((row.stars.reduce((s, c, i) => s + c * (i + 1), 0) / n) * 100) / 100 : null;
+    row.post_rate = row.follow_sent > 0 ? Math.round((row.reviews / row.follow_sent) * 1000) / 10 : null;
+    return row;
+  };
+  const total = blank('total');
+  months.forEach(ym => {
+    const r = rows[ym];
+    total.follow_sent += r.follow_sent; total.reviews += r.reviews; total.thanks_sent += r.thanks_sent;
+    r.stars.forEach((c, i) => { total.stars[i] += c; });
+    finish(r);
+  });
+  finish(total);
+  return { monthly: months.map(ym => rows[ym]), total: total };
 }

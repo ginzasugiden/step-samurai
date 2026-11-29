@@ -140,6 +140,10 @@ function handleTenantAction_(req) {
       case 'send_store_test_mail':
         return jsonResponse_(sendStoreTestMail(tenantId, String(payload.type || ''), payload.tier_no, payload.draft));
 
+      // 受注・レビュー一覧（order_list.gs）。読み取りのみ。個人情報（氏名・メール・住所）は返さない
+      case 'list_orders_reviews':
+        return jsonResponse_(listOrdersReviews_(tenantId, payload));
+
       case 'agree_terms':
         return jsonResponse_(agreeTermsStore_(tenantId, payload));
 
@@ -212,6 +216,7 @@ function handleSendTestMail_(tenantId) {
     shop_name:      creds.shop_name,
     ship_date:      Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd'),
     shop_signature: creds.shop_signature,
+    order_history_url: buildOrderHistoryUrl_(new Date()),
   };
   const subject = '[テスト送信] ' + renderTemplate_(tpl.subject, vars);
   const body    = renderTemplate_(tpl.body, vars);

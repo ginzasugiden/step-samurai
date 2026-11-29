@@ -40,7 +40,11 @@ select, input[type="number"] { max-width: 100%; }
 .tab-panel label { display: block; margin-top: 0.7rem; }
 .tab-panel .enabled-line { display: flex; }
 #f-delay { display: block; width: 8rem; }
-.tab-panel input[type="text"], .tab-panel input[type="url"] { width: 100%; box-sizing: border-box; }
+.tab-panel input[type="text"], .tab-panel input[type="url"], .tab-panel input[type="password"] { width: 100%; box-sizing: border-box; }
+#tab-line .enabled-line { gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
+#tab-line .enabled-line input { width: auto; }
+#tab-line #line-webhook-url { flex: 1; }
+#tab-line textarea { width: 100%; box-sizing: border-box; }
 .step-card { border: 1px solid #d6d6d6; border-radius: var(--radius); padding: 0.5rem 0.8rem; margin: 0.6rem 0; background: #fff; }
 .step-card > summary { cursor: pointer; font-weight: 600; }
 .step-card .enabled-line { display: flex; gap: 0.4rem; align-items: center; margin: 0.3rem 0; }

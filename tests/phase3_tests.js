@@ -38,7 +38,7 @@ const SpreadsheetApp = { openById: id => { if (!books[id]) throw new Error('no b
 
 const ctx = { PropertiesService, CacheService, Utilities, Logger, SpreadsheetApp, LockService, MailApp, UrlFetchApp, console, isDryRun_: () => false };
 vm.createContext(ctx);
-['tenant.gs', 'config.gs', 'billing.gs', 'auth.gs', 'reviews_import.gs', 'tracking.gs', 'mailer.gs', 'review_thanks.gs', 'review_tiers.gs', 'rakuten_api.gs']
+['tenant.gs', 'config.gs', 'billing.gs', 'auth.gs', 'reviews_import.gs', 'tracking.gs', 'mailer.gs', 'review_thanks.gs', 'review_tiers.gs', 'line.gs', 'rakuten_api.gs']
   .forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
 const sentMails = [];
 vm.runInContext(`

@@ -5,6 +5,7 @@ bridge/config.php
 **/smtp_bridge.php
 **/config.additions.php
 *.log
+**/line_cache/
 *.env
 .env
 .env.*

@@ -39,6 +39,8 @@
     <div><a href="settings.html" class="link-btn">メール設定（★段階・クーポン）</a><a href="flyer.html" class="link-btn">同梱チラシ</a><button id="logout-btn" class="secondary">ログアウト</button></div>
   </header>
 
+  <p id="line-month-note" class="hint" hidden role="status"></p>   <!-- LINE連携を有効にしている店舗だけ、今月のLINE送信数を表示（app.js） -->
+
   <nav class="tabs">
     <button class="tab-btn active" data-tab="settings">設定</button>
     <button class="tab-btn" data-tab="templates">文面</button>
@@ -108,7 +110,7 @@
         <button id="ol-csv-btn" class="secondary" disabled>CSVダウンロード</button>
       </div>
       <p id="ol-msg" class="hint" role="status"></p>
-      <div class="table-wrap"><table id="ol-table"><thead><tr><th>注文番号</th><th>注文日</th><th>発送日</th><th>フォロー送信日時</th><th>レビュー</th><th>★</th><th>お礼送信日時</th><th>クーポン段階</th></tr></thead><tbody></tbody></table></div>
+      <div class="table-wrap"><table id="ol-table"><thead><tr><th>注文番号</th><th>注文日</th><th>発送日</th><th>フォロー送信日時</th><th>レビュー</th><th>★</th><th>お礼送信日時</th><th>クーポン段階</th><th>LINE連携</th></tr></thead><tbody></tbody></table></div>
     </section>
     <section id="tab-reviews" class="tab-panel">
       <h2>レビューCSVの取込</h2>

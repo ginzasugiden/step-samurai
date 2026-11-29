@@ -17,7 +17,8 @@ var SS_ORDERLIST_COLUMNS = [
   ['レビュー', function (r) { return r.has_review ? 'あり' : 'なし'; }],
   ['★', function (r) { return r.has_review ? r.rating : ''; }],
   ['お礼送信日時', function (r) { return r.thanks_sent_at; }],
-  ['クーポン段階', function (r) { return r.tier_no; }]
+  ['クーポン段階', function (r) { return r.tier_no; }],
+  ['LINE連携', function (r) { return r.line_linked ? 'あり' : 'なし'; }]
 ];
 
 /** UTF-8 BOM 付き・改行 CRLF の CSV 文字列を返す */

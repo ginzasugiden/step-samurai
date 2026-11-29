@@ -37,7 +37,7 @@ const SpreadsheetApp = { openById: id => { if (!books[id]) throw new Error('no b
 
 const ctx = { PropertiesService, CacheService, Utilities, Logger, SpreadsheetApp, LockService, MailApp, console, isDryRun_: () => false };
 vm.createContext(ctx);
-['tenant.gs', 'config.gs', 'billing.gs', 'auth.gs', 'reviews_import.gs', 'tracking.gs', 'mailer.gs', 'review_thanks.gs', 'review_tiers.gs', 'order_list.gs', 'analytics_agg.gs', 'analytics_query.gs', 'sync_alerts.gs', 'reviews_ext.gs', 'admin_api.gs', 'webapp.gs']
+['tenant.gs', 'config.gs', 'billing.gs', 'auth.gs', 'reviews_import.gs', 'tracking.gs', 'mailer.gs', 'review_thanks.gs', 'review_tiers.gs', 'line.gs', 'order_list.gs', 'analytics_agg.gs', 'analytics_query.gs', 'sync_alerts.gs', 'reviews_ext.gs', 'admin_api.gs', 'webapp.gs']
   .forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
 vm.runInContext(`ContentService = { createTextOutput: s => ({ _s: s, setMimeType() { return this; }, getContent() { return this._s; } }), MimeType: { JSON: 1, TEXT: 2 } };`, ctx);
 const sentMails = [];
@@ -153,7 +153,7 @@ t('既定は直近90日（from=今日-89、to=今日）。新しい注文日順�
   assert.deepEqual(r.rows.map(x => x.order_date), r.rows.map(x => x.order_date).slice().sort().reverse(), '注文日の降順'); assert.equal(r.total, 5);
   assert.ok(!r.rows.some(x => x.order_number === 'L5'), '90日より前は出ない');
   const json = JSON.stringify(r); [NAME_A, MAIL_A, '氏名L2', '@pc.fw.rakuten', 'bk-L1', 'buyer', 'masked_email', 'prefecture', '東京都'].forEach(x => assert.ok(!json.includes(x), '応答に含まれてはいけない: ' + x));
-  assert.deepEqual(Object.keys(r.rows[0]).sort(), ['follow_sent_at', 'has_review', 'order_date', 'order_number', 'rating', 'review_posted_at', 'ship_date', 'status', 'thanks_sent_at', 'tier_no']);
+  assert.deepEqual(Object.keys(r.rows[0]).sort(), ['follow_sent_at', 'has_review', 'line_linked', 'order_date', 'order_number', 'rating', 'review_posted_at', 'ship_date', 'status', 'thanks_sent_at', 'tier_no']);   // line_linked は PHASE 4 で追加（LINE が無効なら常に false）
 });
 t('最新の sent_at を選ぶ（follow は今日 08:00 が昨日 09:00 より新しい）／ tier_no は最新のお礼行', () => {
   const s = listShop(); const r = ctx.listOrdersReviews_(s.tid, {}); const by = n => r.rows.find(x => x.order_number === n);
@@ -212,8 +212,8 @@ console.log('ssBuildCsv（webui/orderlist.js）');
 t('UTF-8 BOM・CRLF・全値を "…" で囲む・" は ""', () => {
   const csv = ssBuildCsv([{ order_number: 'N"1', order_date: '2026-11-01', ship_date: '', follow_sent_at: '2026-11-05 10:00:00', has_review: true, rating: 5, thanks_sent_at: '', tier_no: 1 }]);
   assert.equal(csv.charCodeAt(0), 0xFEFF); const lines = csv.slice(1).split('\r\n');
-  assert.equal(lines.length, 2); assert.equal(lines[0], '"注文番号","注文日","発送日","フォロー送信日時","レビュー","★","お礼送信日時","クーポン段階"');
-  assert.equal(lines[1], '"N""1","2026-11-01","","2026-11-05 10:00:00","あり","5","","1"'); assert.ok(!csv.slice(1).includes('\n') || csv.slice(1).split('\n').every((l, i, a) => i === a.length - 1 || l.endsWith('\r')));
+  assert.equal(lines.length, 2); assert.equal(lines[0], '"注文番号","注文日","発送日","フォロー送信日時","レビュー","★","お礼送信日時","クーポン段階","LINE連携"');
+  assert.equal(lines[1], '"N""1","2026-11-01","","2026-11-05 10:00:00","あり","5","","1","なし"'); assert.ok(!csv.slice(1).includes('\n') || csv.slice(1).split('\n').every((l, i, a) => i === a.length - 1 || l.endsWith('\r')));
 });
 t('先頭が = + - @ タブ CR の値には ' + "'" + ' を付けて数式化を防ぐ', () => {
   const rows = ['=1+1', '+SUM(A1)', '-2+3', '@cmd', '\tx', '\rx'].map(v => ({ order_number: v, order_date: '', ship_date: '', follow_sent_at: '', has_review: false, rating: '', thanks_sent_at: '', tier_no: '' }));
@@ -224,7 +224,7 @@ t('先頭が = + - @ タブ CR の値には ' + "'" + ' を付けて数式化を
 });
 t('レビューなしの★は空、行なしならヘッダのみ', () => {
   const csv = ssBuildCsv([{ order_number: 'A', order_date: '2026-01-01', ship_date: '', follow_sent_at: '', has_review: false, rating: 3, thanks_sent_at: '', tier_no: '' }]);
-  assert.equal(csv.slice(1).split('\r\n')[1], '"A","2026-01-01","","","なし","","",""'); assert.equal(ssBuildCsv([]).slice(1).split('\r\n').length, 1); assert.equal(ssBuildCsv(undefined).slice(1).split('\r\n').length, 1);
+  assert.equal(csv.slice(1).split('\r\n')[1], '"A","2026-01-01","","","なし","","","","なし"'); assert.equal(ssBuildCsv([]).slice(1).split('\r\n').length, 1); assert.equal(ssBuildCsv(undefined).slice(1).split('\r\n').length, 1);
 });
 
 // =====================================================================
@@ -259,7 +259,7 @@ t('レビューも送信も無い期間は 0 と null（月の行は期間内の
   assert.equal(e.total.post_rate, null);
 });
 t('既存のキーは変わらない（summary / monthly などの値・キー集合）。deleted_at が無い reviews でも動く', () => {
-  const keys = Object.keys(rp).filter(k => k !== 'review_program');
+  const keys = Object.keys(rp).filter(k => k !== 'review_program' && k !== 'line');   // line は PHASE 4 で追加（既存キーの値は変えない）
   assert.deepEqual(keys, ['period', 'summary', 'hourly_orders', 'hourly_sales', 'weekday_orders', 'daily', 'monthly', 'star_dist', 'review_lead', 'hourly_reviews', 'review_time_rate', 'top_items', 'top_prefectures', 'warnings']);
   assert.deepEqual(Object.keys(rp.summary), ['orders', 'cancelled_excluded', 'sales', 'goods_sales', 'coupon_shop_total', 'goods_sales_net', 'avg_order', 'units', 'new', 'repeat', 'unknown', 'repeat_rate', 'shipped', 'follow_sent', 'follow_rate', 'reviewed_orders', 'review_rate', 'reviews_total', 'avg_rating', 'coupons_issued', 'coupons_used', 'coupon_use_rate']);
   const noDel = ctx.computeAnalytics_(RP_ORDERS, rpReviews.map(r => ({ order_number: r.order_number, rating: r.rating, posted_at: r.posted_at })), rpSends, [], { from: '2026-01-15', to: '2026-03-10' });

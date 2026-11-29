@@ -21,7 +21,7 @@ const TOS_COUPON_VERSION_ = '1.3';   // 段階別クーポンの保存に必要�
 const TOS_COUPON_API_VERSION_ = '1.4';   // クーポン自動発行（api モード）の保存に必要な規約バージョン
 
 // 画面・プレビューに出す使える変数（{{...}} が正式。{coupon_url} {rating} は単括弧でも書ける）。coupon_valid_until は自動発行のときだけ有効期限が入る（URL登録は空）
-const TIER_MAIL_VARIABLES_ = ['buyer_name', 'shop_name', 'ship_date', 'shop_signature', 'review_url', 'order_history_url', 'rating', 'coupon_url', 'coupon_valid_until'];
+const TIER_MAIL_VARIABLES_ = ['buyer_name', 'shop_name', 'ship_date', 'shop_signature', 'review_url', 'order_history_url', 'rating', 'coupon_url', 'coupon_valid_until', 'line_link_url'];   // line_link_url は LINE連携を使う店舗のフォローメール用（line.gs）。お礼メールでは常に空＝その行は削除される
 
 const TIER_COUPON_FIELDS_ = ['mode', 'discount_type', 'discount_value', 'valid_days', 'min_amount', 'once'];
 
@@ -128,9 +128,10 @@ function applyCouponLine_(text, couponUrl, isSubject) {
 /** 段階メールの件名・本文を組み立てる。vars に coupon_url / rating を足して renderTemplate_ へ */
 function renderTierMail_(tierCfg, vars, rating) {
   const v = Object.assign({}, vars, { coupon_url: tierCfg.coupon_url || '', coupon_valid_until: tierCfg.coupon_valid_until || '', rating: rating === undefined || rating === null ? '' : String(rating) });
+  // {{line_link_url}} はお礼メールでは常に空（その行ごと削除。件名はトークンだけ除去）
   return {
-    subject: renderTemplate_(applyCouponLine_(tierCfg.subject, tierCfg.coupon_url, true), v),
-    body: renderTemplate_(applyCouponLine_(tierCfg.body, tierCfg.coupon_url, false), v),
+    subject: lineLinkApplyText_(renderTemplate_(applyCouponLine_(tierCfg.subject, tierCfg.coupon_url, true), v), '', true),
+    body: lineLinkApplyText_(renderTemplate_(applyCouponLine_(tierCfg.body, tierCfg.coupon_url, false), v), '', false),
   };
 }
 
@@ -549,7 +550,8 @@ function buildStoreMail_(tenantId, type, tierNo, draft) {
   if (type === 'follow') {
     const f = draft || getTenantTemplateRaw_(tenantId, 'follow_v1');
     if (!f) return { ok: false, error: 'template_missing' };
-    return { ok: true, subject: renderTemplate_(normalizeTierText_(f.subject), vars), body: renderTemplate_(normalizeTierText_(f.body), vars) };
+    const lu = lineLinkSampleUrl_(tenantId);   // プレビュー・テスト送信ではサンプルURL（連携コードは発行しない）。LINE が無効なら行ごと削除
+    return { ok: true, subject: lineLinkApplyText_(renderTemplate_(normalizeTierText_(f.subject), vars), lu, true), body: lineLinkApplyText_(renderTemplate_(normalizeTierText_(f.body), vars), lu, false) };
   }
   if (type === 'follow2' || type === 'follow3') {
     // 実際の送信（sendFollowStepMail_）と同じく normalizeTierText_ は通さない。保存済みの文面（draft があれば編集中の内容）で組み立てる
@@ -557,7 +559,8 @@ function buildStoreMail_(tenantId, type, tierNo, draft) {
     const m = settingMap_(tenantId);
     const f = draft ? { subject: String(draft.subject || ''), body: String(draft.body || '') } : { subject: m[`follow_step${sn}_subject`] || '', body: m[`follow_step${sn}_body`] || '' };
     if (f.subject.trim() === '' && f.body.trim() === '') return { ok: false, error: 'template_missing' };
-    return { ok: true, subject: renderTemplate_(f.subject, vars), body: renderTemplate_(f.body, vars) };
+    const lu = lineLinkSampleUrl_(tenantId);
+    return { ok: true, subject: lineLinkApplyText_(renderTemplate_(f.subject, vars), lu, true), body: lineLinkApplyText_(renderTemplate_(f.body, vars), lu, false) };
   }
   if (type === 'review') {
     const n = Number(tierNo);

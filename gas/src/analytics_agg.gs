@@ -223,7 +223,34 @@ function computeAnalytics_(orders, reviews, sends, coupons, opts) {
     top_prefectures: topPrefs,
     warnings:       warnings,
     review_program: computeReviewProgram_(reviews, sends, from, to),
+    line:           computeLineAnalytics_(opts.line, from, to),   // LINE が有効なときだけ getAnalytics_ が opts.line を渡す。無ければ { enabled:false, linked_users:0, monthly:[] }
   };
+}
+
+/**
+ * LINE連携の月別（期間 from〜to・両端含む）。input = { linked_users, links:[{linked_at}], sends:[{sent_at,result}] }（line.gs の readLineAnalyticsData_）。
+ * linked = linked_at がその月の連携数、sent = result が sent の LINE 送信数。input が無ければ { enabled:false, linked_users:0, monthly:[] }。
+ */
+function computeLineAnalytics_(input, from, to) {
+  if (!input) return { enabled: false, linked_users: 0, monthly: [] };
+  const rows = {}, months = [];
+  if (from && to && from <= to) {
+    let y = +from.slice(0, 4), m = +from.slice(5, 7);
+    const ey = +to.slice(0, 4), em = +to.slice(5, 7);
+    while (y < ey || (y === ey && m <= em)) {
+      const ym = `${y}-${String(m).padStart(2, '0')}`;
+      rows[ym] = { ym: ym, linked: 0, sent: 0 }; months.push(ym);
+      m++; if (m > 12) { m = 1; y++; }
+    }
+  }
+  const inPeriod = d => d && d >= from && d <= to;
+  (input.links || []).forEach(l => { const d = String(l.linked_at || '').slice(0, 10); if (inPeriod(d) && rows[d.slice(0, 7)]) rows[d.slice(0, 7)].linked++; });
+  (input.sends || []).forEach(s => {
+    if (String(s.result || '').toLowerCase() !== 'sent') return;
+    const d = String(s.sent_at || '').slice(0, 10);
+    if (inPeriod(d) && rows[d.slice(0, 7)]) rows[d.slice(0, 7)].sent++;
+  });
+  return { enabled: true, linked_users: Number(input.linked_users) || 0, monthly: months.map(ym => rows[ym]) };
 }
 
 /**

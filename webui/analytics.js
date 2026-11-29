@@ -224,6 +224,7 @@ function render(d) {
   fillTable('t-items', d.top_items.map(i => [i.name, num(i.orders), yen(i.sales)]));
   fillTable('t-prefs', d.top_prefectures.map(p => [p.name, num(p.orders)]));
   renderReviewProgram(d.review_program);
+  renderLine(d.line);
   fillTable('t-monthly', d.monthly.map(m => [m.ym, num(m.orders), yen(m.goods_sales), yen(m.sales), num(m.new), num(m.repeat), num(m.unknown), num(m.reviews), num(m.follow_sent)]));
 }
 
@@ -237,6 +238,16 @@ function renderReviewProgram(rp) {
   fillTable('t-review-program', rp.monthly.map(rpRow).concat([rpRow(rp.total)]));
   const last = document.querySelector('#t-review-program tbody tr:last-child');
   if (last) last.style.fontWeight = 'bold';
+}
+
+// LINE連携（月別）。LINE を有効にしていない店舗（line が無い・enabled:false）では表ごと非表示
+function renderLine(ln) {
+  const card = document.getElementById('card-line');
+  const on = !!(ln && ln.enabled);
+  card.hidden = !on;
+  if (!on) { fillTable('t-line', []); return; }
+  fillTable('t-line', ln.monthly.map(r => [r.ym, num(r.linked), num(r.sent)]));
+  document.getElementById('line-summary-note').textContent = `連携済みのお客様（累計）: ${num(ln.linked_users)}人。連携数＝その月に連携コードを送ってくださった件数、LINE送信数＝その月に店舗のLINE公式アカウントから送った件数です。`;
 }
 
 function chart(id, config) {
@@ -278,6 +289,11 @@ document.getElementById('csv-btn').addEventListener('click', () => {
     lines.push('');
     lines.push(['\u6708', '\u30D5\u30A9\u30ED\u30FC\u9001\u4FE1\u6570', '\u30EC\u30D3\u30E5\u30FC\u4EF6\u6570', '\u6295\u7A3F\u7387(%)', '\u5E73\u5747\u2605', '\u26055', '\u26054', '\u26053', '\u26052', '\u26051', '\u304A\u793C\u9001\u4FE1\u6570'].map(esc).join(','));
     d.review_program.monthly.concat([d.review_program.total]).forEach(r => lines.push([r.ym === 'total' ? '\u5408\u8A08' : r.ym, r.follow_sent, r.reviews, r.post_rate, r.avg_rating, r.stars[4], r.stars[3], r.stars[2], r.stars[1], r.stars[0], r.thanks_sent].map(esc).join(',')));
+  }
+  if (d.line && d.line.enabled) {
+    lines.push('');
+    lines.push(['\u6708', 'LINE\u9023\u643A\u6570', 'LINE\u9001\u4FE1\u6570'].map(esc).join(','));
+    d.line.monthly.forEach(r => lines.push([r.ym, r.linked, r.sent].map(esc).join(',')));
   }
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');

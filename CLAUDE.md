@@ -106,4 +106,14 @@ cd gas && clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1
 - settings `follow_trigger`: 空 / `ship`＝発送日が起点（従来と同じ。テストで固定）、`delivered`＝`delivered_at` → `est_delivery_date` → 発送日+2日 の順で起点にする（`followBaseDate_`。フォロー1〜3通目に共通）。go_live_date と follow_steps_since の判定は発送日のまま。
 - 既知の点: 数字だけの送り状番号は Sheets が数値に変換して先頭の 0 が落ちることがある（現状は問い合わせに使っていないので実害なし。API をつなぐときに対処する）。
 
+**PHASE 4（@34）LINE 機能**（実機での確認は未実施。LINE Developers の設定・Webhook の配置・スマホでの連携テストは人の作業）
+- 方式: 店舗が自分の LINE公式アカウントの Messaging API を登録する（`line.gs`）。チャネルアクセストークン・チャネルシークレットは `tenant_secrets` の `kind='line'` に暗号化保存し、画面・ログ・応答に出さない。「LINE通知メッセージ」（電話番号あて）は作っていない。
+- ゲート: settings `line_enabled` が厳密に `true` の店舗だけ。それ以外の店舗では LINE の処理（復号・`line_*` タブの作成と読み書き・api.line.me への通信・連携コードの発行）が一切走らず、メールの経路・対象・文面も従来と同じ（テストで固定）。有効化には秘密の登録と規約 v1.4 への同意が必要。送信は push のみで、dry_run・課金NG・ブロック済みのユーザーには送らない。
+- Webhook: `lolipop/line_webhook.php?t=<tenant_id>` が `X-Line-Signature` を検証して GAS の `action=line_webhook` へ転送する。チャネルシークレットは `action=line_channel_secret`（BRIDGE_TOKEN 認証。シークレットを返す唯一の経路）で取得し、PHP 側に 600 秒キャッシュ。BRIDGE_TOKEN は fincode の Webhook と共用。照合失敗が 600 秒で 10 回 → 600 秒拒否（正しい値は通る）。**この PC には PHP が無く、PHP は実行確認していない。**
+- Script Properties `LINE_WEBHOOK_BASE_URL`（ロリポップの設置先。例 `https://example.jp/step-samurai`）を登録すると、店舗の設定画面に Webhook URL が表示される。
+- 連携: フォローメールの `{{line_link_url}}`（`https://line.me/R/oaMessage/<ベーシックID>/?連携コード:<32桁>`）→ 購入者が送信 → `line_codes` で注文を解決 → `line_links` に保存。コードは注文ごとに1つ・30日有効・1回限り・そのテナントのタブだけを見る。無効なコードの試行はユーザーごとに 600 秒で 10 回まで。LINE が無効の店舗では変数の行ごと消える。
+- 保存するのは LINE のユーザーIDと注文番号だけ（表示名・アイコンは取得しない。buyer_key は `line_*` タブに書かない）。
+- 自動送信: 友だち追加のあいさつ（1人1回）／フォローLINE（`line_follow_mode`: `both`＝メールの後に LINE、`line_only`＝連携済みの人には LINE だけ。LINE が失敗したらメールに切り替え）／お礼LINE（`line_thanks_enabled`。お礼メールの送信成功後に1回）。送信記録は `line_sends`、月の送信数は店舗画面に表示。
+- 規約は v1.4（`TERMS_VERSION` は `gas/src/onboarding.gs`・`webui/onboard.js`・`webui/storecommon.js` を同時に更新）。既存店舗に再同意は強制せず、LINE の有効化とクーポン自動発行の保存のときだけ v1.4 への同意を求める。
+
 - テスト発行: GAS エディタで `dryRunCouponIssueTestTokyoflower`（送らずに XML を確認）→ `runCouponIssueTestTokyoflower`（定額100円・1枚・2日間を1回だけ発行。`coupon_api_enabled` は見ない・変えない）。発行したテスト用クーポンは RMS で削除する。

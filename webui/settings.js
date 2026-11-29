@@ -27,10 +27,20 @@
     bad_follow_trigger: '日数の数え方が正しくありません。', bad_prefecture: '発送元の都道府県が正しくありません。',
     bad_item_codes: '商品管理番号は半角英数字と - _ のみ、1つ64文字まで、200件までで入力してください（カンマ区切り）。',
     bad_min_amount: '金額は0〜9999999の整数で入力してください（空欄で制限なし）。', bad_repeat_days: '日数は0〜365の整数で入力してください（空欄で抑止なし）。',
+    // LINE連携
+    bad_basic_id: 'ベーシックIDは @ から始まる英数字（ハイフン・アンダースコア・ピリオド可）で入力してください。',
+    bad_channel_access_token: 'チャネルアクセストークンの形式が正しくありません（50〜400文字の半角英数字・記号）。',
+    bad_channel_secret: 'チャネルシークレットの形式が正しくありません（半角16進32文字）。',
+    line_auth_failed: 'LINE に接続できませんでした。チャネルアクセストークン（長期）が正しいか、失効していないかをご確認ください。',
+    basic_id_mismatch: '入力したベーシックIDと、トークンのLINE公式アカウントが一致しません。',
+    not_configured: '先にLINE公式アカウント（トークン・シークレット）を登録してください。',
+    bad_follow_mode: 'フォローの送り方が正しくありません。', follow_text_required: 'フォローLINEの文面を入力してください（1〜1000字）。',
+    thanks_text_required: 'お礼LINEの文面を入力してください（1〜1000字）。', bad_text: '文面が正しくありません。',
   };
   function errText(r) {
     var e = r && r.error ? String(r.error) : 'internal_error';
-    var ms = /^step(\d)_(text_required|subject_too_long|body_too_long)$/.exec(e);
+    if (e === 'text_too_long') return ({ follow_text: 'フォローLINEの文面', thanks_text: 'お礼LINEの文面', greeting_text: 'あいさつ文' }[r.field] || '文面') + 'は1000字以内にしてください。';
+    var ms =/^step(\d)_(text_required|subject_too_long|body_too_long)$/.exec(e);
     if (ms) return ms[1] + '通目の' + ({ text_required: '件名と本文を入力してください。', subject_too_long: '件名は120字以内にしてください。', body_too_long: '本文は5000字以内にしてください。' })[ms[2]];
     var m = /^tier(\d)_(text_required|subject_too_long|body_too_long)$/.exec(e);
     if (m) return '段階' + m[1] + 'の' + ({ text_required: '件名と本文を入力してください。', subject_too_long: '件名は120字以内にしてください。', body_too_long: '本文は5000字以内にしてください。' })[m[2]];
@@ -66,7 +76,7 @@
       $('login-screen').hidden = true; $('app-screen').hidden = false;
       renderAll();
       window.ssStoreInit(callApi, { onTerms: function (agreed) { if (agreed) refresh(); } });
-      loadSync(); loadLicense();
+      loadSync(); loadLicense(); loadLine();
       if (location.hash === '#sync') selectTab('sync');
       if (location.hash === '#license') selectTab('license');
     } catch (e) {
@@ -88,7 +98,7 @@
     loginCommon(async function () { var t = $('api-token').value.trim(); if (!t) { showLoginError('トークンを入力してください。'); return null; } return t; });
   });
   $('logout-btn').addEventListener('click', function () {
-    state.apiUrl = ''; state.token = ''; state.data = null; $('api-url').value = ''; $('api-token').value = ''; $('password').value = '';
+    state.apiUrl = ''; state.token = ''; state.data = null; line = null; $('line-token').value = ''; $('line-secret').value = ''; $('api-url').value = ''; $('api-token').value = ''; $('password').value = '';
     var b = document.getElementById('ss-sync-banner'); if (b) b.remove();
     var lb = document.getElementById('ss-license-banner'); if (lb) lb.remove();
     $('app-screen').hidden = true; $('login-screen').hidden = false;
@@ -364,16 +374,19 @@
     $('r-count').value = String(review.count); syncBoundaryControls();
     $('unconfigured-note').hidden = !!rv.configured;
     $('terms-note').hidden = !!(state.data.terms && state.data.terms.coupon_ok);
+    // クーポン自動発行（方式=自動発行の段階がある・または自動発行が使える店舗）は規約 v1.4 が必要
+    var anyApi = [1, 2, 3].some(function (n) { return review.tiers[n] && review.tiers[n].coupon && review.tiers[n].coupon.mode === 'api'; });
+    $('terms-api-note').hidden = !((apiEnabled() || anyApi) && state.data.terms && !state.data.terms.coupon_api_ok);
     renderTiers(); renderDiagram();
   }
   $('r-count').addEventListener('change', function () { collectTierInputs(); syncBoundaryControls(); renderTiers(); renderDiagram(); });
   $('r-b1').addEventListener('change', function () { collectTierInputs(); review.b1 = Number($('r-b1').value); review.b2 = null; syncBoundaryControls(); renderTiers(); renderDiagram(); });
   $('r-b2').addEventListener('change', function () { collectTierInputs(); review.b2 = Number($('r-b2').value); renderTiers(); renderDiagram(); });
-  $('terms-open').addEventListener('click', function () {
-    window.ssStoreInit(callApi, { onTerms: function (agreed) { if (agreed) refresh(); } });
-    // 既に同意済みのときは何も出ない。出なければ最新の状態を読み直す
-    refresh();
-  });
+  // 規約（v1.4）に同意する（既存の同意モーダルを再利用）。同意すると現行の版（v1.4）で記録される
+  function openTerms() { window.ssShowTermsModal(callApi, function (agreed) { if (agreed) { refresh(); loadLine(); } }); }
+  $('terms-open').addEventListener('click', openTerms);
+  $('terms-api-open').addEventListener('click', openTerms);
+  $('line-terms-open').addEventListener('click', openTerms);
 
   async function saveReview(confirmed) {
     collectTierInputs(); syncBoundaryControls();
@@ -397,6 +410,69 @@
     refresh();
   }
   $('r-save').addEventListener('click', function () { saveReview(false).catch(netErr('r-msg')); });
+
+  // ===== LINE =====
+  // トークン・シークレットは API から返らない（登録済みかどうかだけ）。入力欄は保存後に空にする。DOM は textContent / value だけで更新する。
+  var line = null;
+  function fillVars(id, names) { var box = $(id); box.textContent = ''; (names || []).forEach(function (v) { box.appendChild(el('code', null, '{{' + v + '}}')); box.appendChild(document.createTextNode(' ')); }); }
+  function renderLine() {
+    var d = line; if (!d) return;
+    $('line-month').textContent = d.enabled
+      ? ('今月のLINE送信数: ' + d.month_sent + '通 ／ 連携済みのお客様: ' + d.linked_users + '人')
+      : 'LINE連携は有効になっていません（今月の送信数: 0通）。';
+    $('line-cred-state').textContent = d.configured ? ('登録済み（ベーシックID: ' + d.basic_id + '）。トークン・シークレットは表示されません。変更する場合は、もう一度すべて入力して登録してください。') : '未登録です。';
+    $('line-basic-id').value = d.basic_id || '';
+    $('line-token').value = ''; $('line-secret').value = '';
+    $('line-webhook-url').value = d.webhook_url || '';
+    $('line-webhook-note').hidden = !!d.webhook_url; $('line-webhook-copy').disabled = !d.webhook_url;
+    $('line-enabled').checked = !!d.enabled;
+    document.querySelectorAll('input[name="line-follow-mode"]').forEach(function (r) { r.checked = r.value === (d.follow_mode || ''); });
+    var df = d.defaults || {};
+    $('line-follow-text').value = d.follow_text || df.follow_text || '';
+    $('line-thanks-enabled').checked = !!d.thanks_enabled;
+    $('line-thanks-text').value = d.thanks_text || df.thanks_text || '';
+    $('line-greeting-text').value = d.greeting_text || '';
+    $('line-coupon-url').value = d.friend_coupon_url || '';
+    fillVars('line-follow-vars', d.variables); fillVars('line-thanks-vars', d.thanks_variables);
+    $('line-terms-note').hidden = !!d.terms_ok;
+  }
+  async function loadLine() {
+    try { var r = await callApi('get_line_settings', {}); if (r && r.ok) { line = r; renderLine(); } } catch (e) { /* LINE の状態が出せなくても他は使える */ }
+  }
+  $('line-cred-save').addEventListener('click', async function () {
+    var btn = $('line-cred-save'); btn.disabled = true;
+    try {
+      var r = await callApi('save_line_credentials', { basic_id: $('line-basic-id').value.trim(), channel_access_token: $('line-token').value.trim(), channel_secret: $('line-secret').value.trim() });
+      $('line-token').value = ''; $('line-secret').value = '';   // 成功・失敗にかかわらず入力欄は空にする
+      if (!r.ok) { setMsg('line-cred-msg', errText(r), false); return; }
+      setMsg('line-cred-msg', '登録しました。接続できました（アカウント名: ' + (r.display_name || '不明') + '）。', true);
+      loadLine();
+    } catch (e) { netErr('line-cred-msg')(e); } finally { btn.disabled = false; }
+  });
+  $('line-test').addEventListener('click', async function () {
+    var btn = $('line-test'); btn.disabled = true;
+    try {
+      var r = await callApi('test_line_connection', {});
+      if (!r.ok) { setMsg('line-cred-msg', errText(r), false); return; }
+      setMsg('line-cred-msg', '接続できました（アカウント名: ' + (r.display_name || '不明') + '、ベーシックID: ' + (r.basic_id || '') + '）。メッセージは送っていません。', true);
+    } catch (e) { netErr('line-cred-msg')(e); } finally { btn.disabled = false; }
+  });
+  $('line-webhook-copy').addEventListener('click', function () {
+    var inp = $('line-webhook-url'); inp.select();
+    try { if (navigator.clipboard) navigator.clipboard.writeText(inp.value); else document.execCommand('copy'); setMsg('line-cred-msg', 'Webhook URL をコピーしました。', true); } catch (e) { setMsg('line-cred-msg', 'コピーできませんでした。手動で選択してコピーしてください。', false); }
+  });
+  $('line-save').addEventListener('click', async function () {
+    try {
+      var mode = document.querySelector('input[name="line-follow-mode"]:checked');
+      var r = await callApi('save_line_settings', { enabled: $('line-enabled').checked, follow_mode: mode ? mode.value : '', follow_text: $('line-follow-text').value,
+        thanks_enabled: $('line-thanks-enabled').checked, thanks_text: $('line-thanks-text').value, greeting_text: $('line-greeting-text').value, friend_coupon_url: $('line-coupon-url').value.trim() });
+      if (!r.ok) {
+        setMsg('line-msg', r.error === 'terms_required' ? 'LINE連携を有効にするには、利用規約（v1.4）への同意が必要です。' : errText(r), false);
+        return;
+      }
+      setMsg('line-msg', '保存しました。', true); loadLine();
+    } catch (e) { netErr('line-msg')(e); }
+  });
 
   // ===== 取り込み状況 =====
   var CAUSE = { not_logged_in: 'RMS にログインしていません', failed: '取り込みに失敗しています', stale: '長時間、取り込みが行われていません', never: '拡張機能からまだ一度も連絡がありません' };

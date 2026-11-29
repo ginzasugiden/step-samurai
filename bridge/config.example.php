@@ -27,4 +27,16 @@ return [
 
     // 送信ログの出力先（*.log は .gitignore で除外済み）
     'log_file' => __DIR__ . '/bridge.log',
+
+    // ---- lolipop/fincode_webhook.php / lolipop/line_webhook.php 用（同じ config.php を使う）----
+    // GAS WebApp の URL（既存デプロイの /exec）
+    'gas_webapp_url' => 'https://script.google.com/macros/s/CHANGE_ME/exec',
+    // GAS Script Property BRIDGE_TOKEN と同じ値（Webhook 転送の共有トークン。32文字以上のランダム文字列）
+    'gas_bridge_token' => 'CHANGE_ME',
+
+    // ---- lolipop/line_webhook.php（LINE連携）。以下は任意 ----
+    // 拒否・転送失敗のログ（*.log は .gitignore 済み。ボディ・署名・シークレットは書かれない）
+    'line_log_file' => __DIR__ . '/line_webhook.log',
+    // チャネルシークレットのキャッシュ置き場（有効600秒。ディレクトリは 0700、ファイルは 0600。.htaccess で外部アクセス拒否）。Web から見える場所に置かない方がよい
+    'line_cache_dir' => __DIR__ . '/line_cache',
 ];

@@ -65,6 +65,7 @@
   min-height: 300px;
   position: relative;
 }
+.table-card[hidden] { display: none; }
 .chart-card canvas { max-height: 240px; }
 .chart-card.wide, .table-card.wide { grid-column: 1 / -1; }
 .chart-card.wide canvas { max-height: 280px; }

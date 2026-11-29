@@ -6,7 +6,8 @@
  *
  * 安全設計:
  *  - tenantId は呼び出し元（webapp.gs）が verifyTenantToken_ で解決したものだけ。payload の tenant_id は見ない
- *  - 個人情報（購入者名・メールアドレス・buyer_key・住所）は読みもしないし、応答にも含めない
+ *  - 個人情報（購入者名・メールアドレス・buyer_key・住所）は応答に含めない（一覧の組み立てでは読まない。LINE連携の判定だけは、LINE が有効な店舗に限り
+ *    サーバー内で buyer_key を使う＝line.gs の lineLinkedOrderSet_。結果は注文番号ごとの true/false だけ）
  *  - シートは読むだけ（書き込み・列追加なし）。orders / sends / reviews はヘッダー名基準で読む
  */
 
@@ -99,6 +100,9 @@ function listOrdersReviews_(tenantId, payload) {
     }
   }
 
+  // LINE連携済みか（line_enabled が 'true' のときだけ line_links 等を読む。無効なら常に false でタブに触れない。buyer_key はサーバー内の判定にだけ使い、応答には含めない）
+  const lineLinked = lineLinkedOrderSet_(tenantId);
+
   let rows = orders.map(o => {
     const rv = reviews[o.order_number];
     return {
@@ -112,6 +116,7 @@ function listOrdersReviews_(tenantId, payload) {
       review_posted_at: rv ? rv.posted_at : '',
       thanks_sent_at: thanks[o.order_number] ? thanks[o.order_number].at : '',
       tier_no: thanks[o.order_number] ? thanks[o.order_number].tier : '',
+      line_linked: lineLinked.has(o.order_number),
     };
   });
   if (reviewFilter === 'yes') rows = rows.filter(r => r.has_review);

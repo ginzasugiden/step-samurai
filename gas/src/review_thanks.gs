@@ -74,6 +74,7 @@ function sendReviewThanksMail(tenantId, order, opts) {
   const vars  = buildReviewThanksMailVars_(order, creds);
   let subject, body, templateId = 'review_thanks_v1';
   let apiTier = null;   // クーポン自動発行（api モード）の段階設定。null なら従来どおり（登録済みのクーポンURL）
+  let lineCouponUrl = '', lineCouponValidUntil = '';   // お礼LINEに入れる値（メールに入れたものと同じ）
   if (order.tier_no) {
     // ★段階別（review_tiers.gs）。段階設定が読めない・無効・文面が空なら送らない（fail-closed）
     const cfg = getReviewTierConfig_(tenantId);
@@ -88,6 +89,7 @@ function sendReviewThanksMail(tenantId, order, opts) {
     } else {
       const mail = renderTierMail_(tc, vars, order.review_rating);
       subject = mail.subject; body = mail.body;
+      lineCouponUrl = tc.coupon_url || '';
     }
   } else {
     const tpl = getTenantTemplateRaw_(tenantId, 'review_thanks_v1');
@@ -118,6 +120,7 @@ function sendReviewThanksMail(tenantId, order, opts) {
     }
     const mail = renderTierMail_(Object.assign({}, apiTier, { coupon_url: iss.coupon_url, coupon_valid_until: iss.valid_until }), vars, order.review_rating);
     subject = mail.subject; body = mail.body;
+    lineCouponUrl = iss.coupon_url || ''; lineCouponValidUntil = iss.valid_until || '';
   }
 
   let result;
@@ -128,7 +131,14 @@ function sendReviewThanksMail(tenantId, order, opts) {
     recordSendWithExtras_(sends, order.order_number, order.buyer_key, recordType, templateId, `error: ${e.message}`, { tier_no: order.tier_no || '', rating: order.review_rating === undefined ? '' : order.review_rating });
     throw e;
   }
-  return { sent: true, to: to, subject: subject, bridge: result };
+  const out = { sent: true, to: to, subject: subject, bridge: result };
+  // お礼LINE（LINE が有効で連携済みのときだけ。メール送信が成功した後。LINE の失敗はメールの結果に影響させない。検証用の recordType では送らない）
+  if (recordType === 'review_thanks') {
+    const lineCtx = opts.lineCtx !== undefined ? opts.lineCtx : buildLineRunCtx_(tenantId);
+    const lr = lineThanksPush_(tenantId, lineCtx, order, vars, lineCouponUrl, lineCouponValidUntil);
+    if (lr) out.line = { sent: !!lr.sent, reason: lr.reason };
+  }
+  return out;
 }
 
 /**
@@ -213,10 +223,11 @@ function sendPendingReviewThanks(tenantId) {
   Logger.log(`[${tenantId}] review_thanks: 対象 ${pending.targets.length}件 / skipped=${JSON.stringify(Object.keys(pending.skipped).reduce((o, k) => { o[k] = pending.skipped[k].length; return o; }, {}))}`);
   const maxSends = getMaxSendsPerRun_(tenantId);   // 1回の実行の上限（既定50）。超過分は次回に回る（sends で冪等）
   let attempted = 0, deferred = 0;
+  const lineCtx = buildLineRunCtx_(tenantId);   // LINE が無効なテナントは null
   pending.targets.forEach(order => {
     if (attempted >= maxSends) { deferred++; return; }
     try {
-      const r = sendReviewThanksMail(tenantId, order);
+      const r = sendReviewThanksMail(tenantId, order, { lineCtx: lineCtx });
       if (r && (r.sent || r.skipped === 'coupon_issue_failed')) attempted++;   // 発行を試みた分も上限に数える（自動発行の API 呼び出し数の上限）
     } catch (e) {
       attempted++;

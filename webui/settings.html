@@ -49,6 +49,7 @@
       <button type="button" class="tab-btn active" data-tab="follow" role="tab">フォローメール</button>
       <button type="button" class="tab-btn" data-tab="review" role="tab">レビューお礼</button>
       <button type="button" class="tab-btn" data-tab="exclude" role="tab">送信除外</button>
+      <button type="button" class="tab-btn" data-tab="line" role="tab">LINE</button>
       <button type="button" class="tab-btn" data-tab="sync" role="tab">取り込み状況</button>
       <button type="button" class="tab-btn" data-tab="license" role="tab">楽天APIキーの期限</button>
     </nav>
@@ -107,10 +108,76 @@
       <p id="e-msg" class="msg" role="status"></p>
     </section>
 
+    <!-- LINE -->
+    <section id="tab-line" class="tab-panel">
+      <h2>LINE連携</h2>
+      <p class="hint">店舗様の LINE公式アカウントから、フォローやお礼を LINE でもお送りできます。LINE の送信は、店舗様の LINE公式アカウントから行われます。LINE 側の無料メッセージ数を超えた分の料金は店舗様のご負担になります。</p>
+      <p class="hint">メッセージは友だち追加し、連携コードを送ってくださったお客様にだけ届きます。</p>
+      <p id="line-terms-note" class="warn-box" hidden>LINE連携を有効にするには、利用規約（v1.4）への同意が必要です。<button type="button" id="line-terms-open" class="secondary">規約（v1.4）に同意する</button></p>
+      <p id="line-month" class="sync-card"></p>
+
+      <h3>設定手順</h3>
+      <ol class="steps">
+        <li><a href="https://developers.line.biz/console/" target="_blank" rel="noopener">LINE Developers</a> でプロバイダーを作り、店舗様の LINE公式アカウントに紐づく「Messaging API」のチャネルを作成（または有効化）します。</li>
+        <li>チャネルの「Messaging API設定」で「チャネルアクセストークン（長期）」を発行し、「チャネル基本設定」の「チャネルシークレット」とあわせて、下の欄に入力して「登録して接続確認」を押します。</li>
+        <li>「Messaging API設定」の「Webhook URL」に、下に表示される Webhook URL を登録し、「Webhookの利用」をオンにします（「検証」ボタンで成功することを確認できます）。</li>
+        <li>「応答メッセージ」はオフにすることをおすすめします（自動応答と二重に返信されるのを防ぎます）。</li>
+        <li>下の「機能の設定」で有効化して保存します。</li>
+      </ol>
+
+      <h3>LINE公式アカウントの登録</h3>
+      <p id="line-cred-state" class="hint"></p>
+      <label for="line-basic-id">ベーシックID（@から始まるID）</label>
+      <input id="line-basic-id" type="text" maxlength="31" placeholder="@123abcde" autocomplete="off" autocapitalize="off">
+      <label for="line-token">チャネルアクセストークン（長期）</label>
+      <input id="line-token" type="password" maxlength="400" autocomplete="new-password">
+      <label for="line-secret">チャネルシークレット</label>
+      <input id="line-secret" type="password" maxlength="64" autocomplete="new-password">
+      <p class="hint">LINE のチャネルアクセストークン・チャネルシークレットは暗号化して保存し、画面には再表示しません。保存後は「登録済み」とだけ表示されます。</p>
+      <div class="row">
+        <button type="button" id="line-cred-save">登録して接続確認</button>
+        <button type="button" id="line-test" class="secondary">登録済みの接続を確認</button>
+      </div>
+      <p id="line-cred-msg" class="msg" role="status"></p>
+
+      <label for="line-webhook-url">Webhook URL（LINE Developers に登録します）</label>
+      <div class="row"><input id="line-webhook-url" type="text" readonly><button type="button" id="line-webhook-copy" class="secondary">コピー</button></div>
+      <p id="line-webhook-note" class="hint" hidden>Webhook URL はまだ発行できません。運営にお問い合わせください。</p>
+
+      <h3>機能の設定</h3>
+      <label class="enabled-line"><input type="checkbox" id="line-enabled"> LINE連携を有効にする</label>
+      <p class="hint">有効にするには、LINE公式アカウントの登録と、利用規約（v1.4）への同意が必要です。</p>
+
+      <h4>フォロー（購入後のご連絡）</h4>
+      <label class="enabled-line"><input type="radio" name="line-follow-mode" value=""> LINEでは送らない（メールのみ）</label>
+      <label class="enabled-line"><input type="radio" name="line-follow-mode" value="both"> メールとLINEの両方で送る</label>
+      <label class="enabled-line"><input type="radio" name="line-follow-mode" value="line_only"> 連携済みのお客様にはLINEだけで送る（未連携のお客様にはメール）</label>
+      <label for="line-follow-text">フォローLINEの文面（1〜1000字）</label>
+      <textarea id="line-follow-text" rows="6" maxlength="1000"></textarea>
+      <div class="vars-box"><strong>使える変数:</strong> <span id="line-follow-vars"></span></div>
+      <p class="hint">お客様に連携していただくには、フォローメールの本文に <code>{{line_link_url}}</code>（LINEの友だち追加＋連携コード送信のリンク）を入れてください。LINE連携を使っていない場合、その行は自動で削除されます。2通目・3通目のメールでも使えます。</p>
+
+      <h4>お礼（クーポンLINE）</h4>
+      <label class="enabled-line"><input type="checkbox" id="line-thanks-enabled"> レビューのお礼をLINEでも送る（連携済みのお客様のみ。メールを送った後に送ります）</label>
+      <label for="line-thanks-text">お礼LINEの文面（1〜1000字）</label>
+      <textarea id="line-thanks-text" rows="6" maxlength="1000"></textarea>
+      <div class="vars-box"><strong>使える変数:</strong> <span id="line-thanks-vars"></span><br><span class="hint">{{coupon_url}} が空のときは、その行ごと送りません。</span></div>
+
+      <h4>友だち追加のあいさつ</h4>
+      <label for="line-greeting-text">あいさつ文（1〜1000字。空欄ならあいさつは送りません。お一人に1回だけ送ります）</label>
+      <textarea id="line-greeting-text" rows="4" maxlength="1000"></textarea>
+      <label for="line-coupon-url">友だち追加クーポンのURL（任意。https://…rakuten.co.jp のURLのみ。あいさつ文の末尾に付きます）</label>
+      <input id="line-coupon-url" type="url" maxlength="500" placeholder="https://coupon.rakuten.co.jp/...">
+
+      <div class="row"><button type="button" id="line-save">保存</button></div>
+      <p id="line-msg" class="msg" role="status"></p>
+    </section>
+
     <!-- レビューお礼 -->
     <section id="tab-review" class="tab-panel">
       <h2>レビューお礼（★の数で文面を分ける）</h2>
-      <p id="terms-note" class="warn-box" hidden>クーポンURLを保存するには、利用規約（v1.3）への同意が必要です。<button type="button" id="terms-open" class="secondary">規約に同意する</button></p>
+      <p id="terms-note" class="warn-box" hidden>クーポンURLを保存するには、利用規約（v1.3以降）への同意が必要です。<button type="button" id="terms-open" class="secondary">規約（v1.4）に同意する</button></p>
+      <p id="terms-api-note" class="warn-box" hidden>クーポンの自動発行を保存するには、利用規約（v1.4）への同意が必要です。<button type="button" id="terms-api-open" class="secondary">規約（v1.4）に同意する</button></p>
       <p id="unconfigured-note" class="warn-box" hidden>レビューお礼の設定がまだ保存されていません。保存するまで、レビューお礼メールは送られません。</p>
 
       <label for="r-count">段階の数</label>

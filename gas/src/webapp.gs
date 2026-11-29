@@ -38,6 +38,8 @@ function doPost(e) {
       return jsonResponse_(s ? { ok: true, token: s.token, expires_at: s.expires_at, tenant_id: s.tenant_id, shop_name: s.shop_name } : { ok: false, error: 'unauthorized' });
     }
     if (action === 'fincode_webhook') return jsonResponse_(handleFincodeWebhook_(req.payload || {})); // lolipop/fincode_webhook.php 経由（BRIDGE_TOKEN 認証・未設定なら拒否）
+    if (action === 'line_channel_secret') return jsonResponse_(handleLineChannelSecret_(req.payload || {})); // lolipop/line_webhook.php 経由（BRIDGE_TOKEN 認証。シークレットを返す唯一の経路・line.gs）
+    if (action === 'line_webhook') return jsonResponse_(handleLineWebhook_(req.payload || {}));            // lolipop/line_webhook.php が署名検証したイベントの転送（BRIDGE_TOKEN 認証・line.gs）
     if (action === 'ingest_reviews') return jsonResponse_(handleIngestReviews_(req.payload || {})); // ECOS Webhook（専用キー認証。テナントトークン不要）
     if (action === 'ext_ingest_reviews') return jsonResponse_(handleExtIngestReviews_(req.payload || {})); // 店舗配布用 Chrome 拡張（レビュー取込専用トークン。reviews_ext.gs。token は payload 内）
     if (action === 'ext_report_status') return jsonResponse_(handleExtReportStatus_(req.payload || {}));   // 拡張の状態報告（未ログイン・失敗。reviews_ext.gs / sync_alerts.gs）
@@ -147,6 +149,19 @@ function handleTenantAction_(req) {
       case 'agree_terms':
         return jsonResponse_(agreeTermsStore_(tenantId, payload));
 
+      // ----- LINE連携（line.gs）。トークン・シークレットは応答に含めない。tenantId はトークンから解決したものだけ -----
+      case 'get_line_settings':
+        return jsonResponse_(getLineSettings_(tenantId));
+
+      case 'save_line_credentials':
+        return jsonResponse_(saveLineCredentials_(tenantId, payload));
+
+      case 'test_line_connection':
+        return jsonResponse_(testLineConnection_(tenantId));
+
+      case 'save_line_settings':
+        return jsonResponse_(saveLineSettings_(tenantId, payload));
+
       case 'get_sync_status': {
         const issued = activeExtTokenIssuedMap_()[tenantId] || '';
         return jsonResponse_(Object.assign({ ok: true, has_ext: !!issued }, getSyncStatus_(tenantId, Date.now(), issued)));
@@ -218,8 +233,9 @@ function handleSendTestMail_(tenantId) {
     shop_signature: creds.shop_signature,
     order_history_url: buildOrderHistoryUrl_(new Date()),
   };
-  const subject = '[テスト送信] ' + renderTemplate_(tpl.subject, vars);
-  const body    = renderTemplate_(tpl.body, vars);
+  const lu      = lineLinkSampleUrl_(tenantId);   // {{line_link_url}}: サンプルURL（連携コードは発行しない）。LINE が無効なら行ごと削除
+  const subject = '[テスト送信] ' + lineLinkApplyText_(renderTemplate_(tpl.subject, vars), lu, true);
+  const body    = lineLinkApplyText_(renderTemplate_(tpl.body, vars), lu, false);
   const to      = creds.from_email;
 
   if (isTenantDryRun_(tenantId)) {

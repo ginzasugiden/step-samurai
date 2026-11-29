@@ -46,7 +46,8 @@ function sendViaBridge_(tenantId, to, fromEmail, fromName, subject, body, htmlBo
 // =========================================================
 // フォローメール（発送後N日後、Nは settings.follow_days_after_ship）
 // =========================================================
-function sendFollowMail(tenantId, order) {
+// opts.lineCtx: LINE の文脈（buildLineRunCtx_。undefined ならここで作る。null なら LINE は使わない）。LINE が無効なテナントでは常に null で、従来と完全に同じ動き
+function sendFollowMail(tenantId, order, opts) {
   const ss    = getTenantSpreadsheet(tenantId);
   const sends = ss.getSheetByName('sends');
   if (alreadySent_(sends, order.order_number, 'follow')) return;
@@ -59,14 +60,23 @@ function sendFollowMail(tenantId, order) {
   }
 
   const vars    = buildFollowMailVars_(order, creds);
-  const subject = renderTemplate_(tpl.subject, vars);
-  const body    = renderTemplate_(tpl.body, vars);
+  let subject   = renderTemplate_(tpl.subject, vars);
+  let body      = renderTemplate_(tpl.body, vars);
   const to      = resolveRecipient_(order.masked_email);
 
   if (isTenantDryRun_(tenantId)) {
     Logger.log(`[DRY_RUN] would send follow mail to ${to} (order=${order.order_number}) subject=${subject}`);
     return;
   }
+
+  const lineCtx = (opts && opts.lineCtx !== undefined) ? opts.lineCtx : buildLineRunCtx_(tenantId);
+  // LINE のみ（連携済みの人にはLINEだけ）: 先に LINE を送り、成功したらメールは送らず sends に記録する（以後の重複判定・2通目以降の判定が従来どおり働く）。失敗したら従来どおりメール
+  if (lineCtx && lineCtx.mode === 'line_only' && lineFollowPush_(tenantId, lineCtx, order, 1, vars).sent) {
+    recordSend_(sends, order.order_number, order.buyer_key, 'follow', 'line_follow', 'sent');
+    return { line: true };
+  }
+  const lk = applyLineLinkVars_(tenantId, order.order_number, subject, body);   // {{line_link_url}} を含むときだけ。実送信のときだけ連携コードを発行する
+  subject = lk.subject; body = lk.body;
 
   let result;
   try {
@@ -80,6 +90,8 @@ function sendFollowMail(tenantId, order) {
     recordSend_(sends, order.order_number, order.buyer_key, 'follow', 'follow_v1', `error: ${e.message}`);
     throw e;
   }
+  // メールとLINEの両方: メールを送った後に LINE。LINE の失敗はメールの結果に影響させない
+  if (lineCtx && lineCtx.mode === 'both') lineFollowPush_(tenantId, lineCtx, order, 1, vars);
   return result;
 }
 
@@ -228,6 +240,7 @@ function sendPendingMails(tenantId) {
   const exCtx = exActive ? buildFollowExclusionCtx_(ss, exRules, now) : null;
   const exSkipped = {};
   const cellOf = (row, name) => { const i = idx(name); return i >= 0 ? row[i] : ''; };
+  const lineCtx = buildLineRunCtx_(tenantId);   // LINE が無効なテナントは null（以降 LINE の処理は一切走らない）
 
   data.slice(1).forEach(row => {
     if (!row[idx('order_number')]) return;
@@ -267,7 +280,7 @@ function sendPendingMails(tenantId) {
     };
 
     try {
-      if (sendFollowMail(tenantId, order)) {               // 実送信できたものだけ数える（dry_run は数えない）
+      if (sendFollowMail(tenantId, order, { lineCtx: lineCtx })) {               // 実送信できたものだけ数える（dry_run は数えない。LINE のみで送った分も数える）
         attempted++;
         if (exCtx) followCtxRecordSent_(exCtx, order.buyer_key, order.order_number);
       }
@@ -281,7 +294,7 @@ function sendPendingMails(tenantId) {
 
   // 2通目・3通目（既定オフ。follow_steps_since 未設定なら何もしない）。上限は1〜3通目の合計で共有。失敗しても後続（レビューお礼）に影響させない
   try {
-    sendPendingFollowSteps_(tenantId, { remaining: Math.max(0, maxSends - attempted) }, now);
+    sendPendingFollowSteps_(tenantId, { remaining: Math.max(0, maxSends - attempted), lineCtx: lineCtx }, now);
   } catch(e) {
     Logger.log(`[${tenantId}] sendPendingFollowSteps_ error: ${e.message}`);
   }
@@ -537,7 +550,7 @@ function collectPendingFollowSteps_(tenantId, nowArg) {
 }
 
 /** 2通目・3通目を1通送る。dry_run はログのみ（undefined を返す）。実送信できたら応答を返す */
-function sendFollowStepMail_(tenantId, order, step) {
+function sendFollowStepMail_(tenantId, order, step, opts) {
   const type = step === 2 ? 'follow2' : 'follow3';
   const templateId = 'follow_step' + step;
   const ss = getTenantSpreadsheet(tenantId);
@@ -548,14 +561,21 @@ function sendFollowStepMail_(tenantId, order, step) {
 
   const creds = getRmsCredentials(tenantId);
   const vars = buildFollowMailVars_(order, creds);
-  const subject = renderTemplate_(cfg.subject, vars);
-  const body = renderTemplate_(cfg.body, vars);
+  let subject = renderTemplate_(cfg.subject, vars);
+  let body = renderTemplate_(cfg.body, vars);
   const to = resolveRecipient_(order.masked_email);
 
   if (isTenantDryRun_(tenantId)) {
     Logger.log(`[DRY_RUN] would send ${type} mail to ${to} (order=${order.order_number}) subject=${subject}`);
     return;
   }
+  const lineCtx = (opts && opts.lineCtx !== undefined) ? opts.lineCtx : buildLineRunCtx_(tenantId);
+  if (lineCtx && lineCtx.mode === 'line_only' && lineFollowPush_(tenantId, lineCtx, order, step, vars).sent) {
+    recordSend_(sends, order.order_number, order.buyer_key, type, 'line_follow_step' + step, 'sent');
+    return { line: true };
+  }
+  const lk = applyLineLinkVars_(tenantId, order.order_number, subject, body);
+  subject = lk.subject; body = lk.body;
   let result;
   try {
     result = sendViaBridge_(tenantId, to, creds.from_email, creds.from_name, subject, body, '', creds.reply_to, creds.cc_email);
@@ -564,6 +584,7 @@ function sendFollowStepMail_(tenantId, order, step) {
     recordSend_(sends, order.order_number, order.buyer_key, type, templateId, `error: ${e.message}`);
     throw e;
   }
+  if (lineCtx && lineCtx.mode === 'both') lineFollowPush_(tenantId, lineCtx, order, step, vars);
   return result;
 }
 
@@ -573,10 +594,11 @@ function sendPendingFollowSteps_(tenantId, state, nowArg) {
   if (!pending.targets.length && !Object.keys(pending.skipped).length) return { attempted: 0, deferred: 0 };
   const remaining = state && typeof state.remaining === 'number' ? state.remaining : getMaxSendsPerRun_(tenantId);
   let attempted = 0, deferred = 0;
+  const lineCtx = state && state.lineCtx !== undefined ? state.lineCtx : buildLineRunCtx_(tenantId);
   pending.targets.forEach(t => {
     if (attempted >= remaining) { deferred++; return; }
     try {
-      if (sendFollowStepMail_(tenantId, t, t.step)) attempted++;       // 実送信できたものだけ数える（dry_run は数えない）
+      if (sendFollowStepMail_(tenantId, t, t.step, { lineCtx: lineCtx })) attempted++;       // 実送信できたものだけ数える（dry_run は数えない）
     } catch (e) {
       attempted++;
       Logger.log(`sendFollowStepMail_ error [${t.type} ${t.order_number}]: ${e.message}`);

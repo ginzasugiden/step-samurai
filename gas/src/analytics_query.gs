@@ -121,7 +121,9 @@ function getAnalytics_(tenantId, payload) {
   const sends   = normalizeSends_(analyticsReadSheet_(ss, 'sends'));
   const coupons = normalizeCoupons_(analyticsReadSheet_(ss, 'coupons'));
 
-  const result = computeAnalytics_(orders, reviews, sends, coupons, { from: period.from, to: period.to });
+  // LINE が有効（settings.line_enabled が 'true'）のときだけ line_links / line_sends を読む。無効ならタブには触れない
+  const lineData = readLineAnalyticsData_(tenantId);
+  const result = computeAnalytics_(orders, reviews, sends, coupons, { from: period.from, to: period.to, line: lineData });
   result.ok = true;
   result.generated_at = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss');
 

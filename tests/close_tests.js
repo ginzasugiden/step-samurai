@@ -25,7 +25,7 @@ const books = { MASTER: new SS({ tenants: master }) };
 const ctx = { PropertiesService, Utilities, Logger, console, SpreadsheetApp: { openById: id => books[id] }, hash_equals_: (a, b) => a === b,
   CacheService: { getScriptCache: () => ({ get: () => null, put() {}, remove() {} }) } };
 vm.createContext(ctx);
-['crypto_store.gs', 'config.gs', 'tenant.gs', 'billing.gs', 'purge.gs', 'tracking.gs', 'mailer.gs', 'webapp.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
+['crypto_store.gs', 'config.gs', 'tenant.gs', 'billing.gs', 'purge.gs', 'tracking.gs', 'mailer.gs', 'line.gs', 'webapp.gs'].forEach(f => vm.runInContext(load(f), ctx, { filename: f }));
 vm.runInContext('var __today = "2026-11-01"; function billingToday_() { return __today; } function billingNowStr_() { return __today + " 12:00:00"; }', ctx);
 const setToday = d => vm.runInContext(`__today = "${d}"`, ctx);
 const mails = []; ctx.MailApp = { sendEmail: (to, subject, body) => { mails.push({ to, subject, body }); } };
@@ -40,6 +40,7 @@ let sent = 0;
 ctx.getRmsCredentials = () => ({ shop_name: 'S', shop_signature: 'sig', from_email: 'shop@x.jp', from_name: 'S', reply_to: '' });
 ctx.getTenantTemplateRaw_ = () => ({ subject: 's', body: 'b' });
 ctx.renderTemplate_ = s => s;
+ctx.lineLinkSampleUrl_ = () => '';   // LINE連携（line.gs）はこのテストの対象外（テスト用のシートモックが settings を持たない）
 ctx.jsonResponse_ = o => o;
 ctx.sendViaBridge_ = () => { sent++; };
 ctx.isTenantDryRun_ = () => false;

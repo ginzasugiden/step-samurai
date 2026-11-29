@@ -72,7 +72,8 @@ async function loginCommon(getToken) {
     await loadAll();
     loginScreen.hidden = true;
     appScreen.hidden = false;
-    if (window.ssStoreInit) window.ssStoreInit(callApi);   // 取り込み停止の赤い帯・規約v1.3の同意確認（storecommon.js）
+    loadLineMonthNote();
+    if (window.ssStoreInit) window.ssStoreInit(callApi);   // 取り込み停止の赤い帯・規約の同意確認（storecommon.js。モーダルは v1.3 以上に同意済みなら出さない）
   } catch (e) {
     showLoginError('通信エラー: ' + e.message + '（APIのURLが正しいか確認してください）');
     state.token = '';
@@ -112,6 +113,7 @@ document.getElementById('logout-btn').addEventListener('click', () => {
   orderListRows = [];
   document.querySelector('#ol-table tbody').textContent = '';
   document.getElementById('ol-csv-btn').disabled = true;
+  document.getElementById('line-month-note').hidden = true;
   document.getElementById('api-url').value = '';
   document.getElementById('api-token').value = '';
   document.getElementById('password').value = '';
@@ -198,6 +200,18 @@ document.getElementById('excluded-add-btn').addEventListener('click', () => {
   changeExcluded('add_excluded_order', v, document.getElementById('excluded-add-btn'));
 });
 
+// 今月のLINE送信数（LINE連携を有効にしている店舗だけ表示。取得に失敗しても他の画面には影響させない）
+async function loadLineMonthNote() {
+  const note = document.getElementById('line-month-note');
+  note.hidden = true;
+  try {
+    const r = await callApi('get_line_settings', {});
+    if (!r || !r.ok || !r.enabled) return;
+    note.textContent = `今月のLINE送信数: ${r.month_sent}通 ／ LINE連携済みのお客様: ${r.linked_users}人（設定は「メール設定」のLINEタブ）`;
+    note.hidden = false;
+  } catch (e) { /* 表示できなくても他は使える */ }
+}
+
 // ===== 受注・レビュー一覧タブ =====
 // 期間・レビュー有無を指定して list_orders_reviews を呼ぶ（読み取りのみ。個人情報は返らない）。表示は textContent のみ。CSV は orderlist.js の ssBuildCsv で端末内だけで作る。
 
@@ -217,7 +231,7 @@ function renderOrderList(rows) {
   tbody.textContent = '';
   rows.forEach(r => {
     const tr = document.createElement('tr');
-    [r.order_number, r.order_date, r.ship_date, r.follow_sent_at, r.has_review ? 'あり' : 'なし', r.has_review ? r.rating : '', r.thanks_sent_at, r.tier_no].forEach(v => {
+    [r.order_number, r.order_date, r.ship_date, r.follow_sent_at, r.has_review ? 'あり' : 'なし', r.has_review ? r.rating : '', r.thanks_sent_at, r.tier_no, r.line_linked ? 'あり' : 'なし'].forEach(v => {
       const td = document.createElement('td'); td.textContent = v === undefined || v === null ? '' : String(v); tr.appendChild(td);
     });
     tbody.appendChild(tr);

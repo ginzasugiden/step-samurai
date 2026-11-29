@@ -1,9 +1,10 @@
 // 店舗向け画面の共通処理（ログイン直後に ssStoreInit(callApi) を呼ぶ）
 //  1. 拡張の取り込みが止まっているときの赤い帯（最終成功が6時間超／未ログイン／失敗／未インストール）
-//  2. 利用規約 v1.3 への同意確認（未同意の店舗に次のログインで表示。同意するまでは段階別クーポンを保存できないだけで、メール送信は止めない）
+//  2. 利用規約の同意確認（v1.3 以上に同意済みの店舗には出さない＝既存店舗に再同意を強制しない。同意するまでは段階別クーポンを保存できないだけで、メール送信は止めない）
+//     v1.4（LINE連携・クーポン自動発行・配送状況）が必要なのは、LINE の有効化とクーポン自動発行の保存のときだけ。その画面から ssShowTermsModal で同意を求める。
 // DOM は textContent / createElement だけで作る（HTML 文字列を組み立てない）。
 (function () {
-  var TERMS_VERSION = '1.3';
+  var TERMS_VERSION = '1.4';   // 表示用（サーバーが記録する版は gas/src/onboarding.gs の TERMS_VERSION）
   var CAUSE_TEXT = {
     not_logged_in: 'RMS にログインしていないため、レビューの自動取り込みが止まっています。',
     failed: 'レビューの自動取り込みに失敗しています。',
@@ -47,6 +48,9 @@
     var wrap = el('div', 'ss-modal'); wrap.id = 'ss-terms-modal'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true');
     var box = el('div', 'ss-modal-box');
     box.appendChild(el('h2', null, '利用規約が改定されました（v' + TERMS_VERSION + '）'));
+    box.appendChild(el('p', null, '今回の改定内容: ①LINE連携（店舗のLINE公式アカウントを使うこと、認証情報の暗号化保存、LINEのユーザーIDと注文番号のひも付けの保存、LINE側の料金は店舗の負担であること、LINEの規約・ガイドラインの遵守は店舗の責任であること）'
+      + '、②クーポンの自動発行（店舗のRMSの権限で発行すること、割引内容・発行条件と楽天の規約・ガイドラインへの適合は店舗の責任であること、発行に失敗した場合はメールを送らないこと、発行結果を当社は保証しないこと）'
+      + '、③配送状況（配送会社と送り状番号を保存すること、配送会社への問い合わせは行わず到着日は目安であること）。詳しくは規約の第5条の3〜第5条の5をご覧ください。'));
     box.appendChild(el('p', null, 'レビュー評価（★の数）に応じたメール文面・クーポン等の設定内容と、それが楽天市場の規約・ガイドラインに適合することについては、利用店舗が責任を負います。当社は設定内容の適否を保証しません（第5条）。'));
     var p = el('p'); var a = el('a', null, '利用規約（v' + TERMS_VERSION + '）を読む'); a.href = '../terms.html'; a.target = '_blank'; a.rel = 'noopener'; p.appendChild(a); box.appendChild(p);
     var lab = el('label', 'hint'); var cb = document.createElement('input'); cb.type = 'checkbox'; lab.appendChild(cb); lab.appendChild(document.createTextNode(' 利用規約（v' + TERMS_VERSION + '）に同意します'));
@@ -80,6 +84,8 @@
     }
     return Promise.all(tasks);
   };
+  // LINE タブ・クーポン自動発行の欄から呼ぶ「規約（v1.4）に同意する」。onDone(agreed:boolean)
+  window.ssShowTermsModal = function (callApi, onDone) { if (!document.getElementById('ss-terms-modal')) termsModal(callApi, onDone || function () { }); };
   window.ssShowSyncBanner = showSyncBanner;
   window.ssShowLicenseBanner = showLicenseBanner;
 })();

@@ -72,7 +72,7 @@ function isOnOrAfterGoLiveDate_(shipDate, goLiveDateStr) {
 const KNOWN_TEMPLATE_PLACEHOLDERS_ = [
   'buyer_name', 'shop_name', 'ship_date', 'discount',
   'coupon_valid_until', 'coupon_get_url', 'shop_signature',
-  'review_url', 'rating', 'coupon_url', 'order_history_url',
+  'review_url', 'rating', 'coupon_url', 'order_history_url', 'line_link_url',
 ];
 
 /**
@@ -604,6 +604,14 @@ const TENANT_SETTING_DEFS_ = [
   // ---- フォローメールの日数の起点（既定は空＝発送日が起点・現行どおり） ----
   { key: 'follow_trigger', value: '', description: 'フォローメールの日数の起点。空・ship=発送日から（現行）／delivered=お届け完了（配送完了日。無ければ発送日と都道府県から計算した到着推定日）から', editable: 'FALSE' },
   { key: 'ship_from_prefecture', value: '', description: '発送元の都道府県（47都道府県のいずれか。到着推定日の計算用）。空=全国一律の日数', editable: 'FALSE' },
+  // ---- LINE連携（line.gs。line_enabled が 'true' と厳密一致の店舗だけ LINE 関連の処理が動く。既定はすべて無効＝従来どおり） ----
+  { key: 'line_enabled', value: 'false', description: 'LINE連携を有効にするか。true のテナントだけ LINE 関連の処理（Webhook受信・連携コード・LINE送信）が動く（未設定・false は何もしない＝fail-closed）', editable: 'FALSE' },
+  { key: 'line_follow_mode', value: '', description: 'フォローをLINEでも送るか。空=送らない／both=メールとLINEの両方／line_only=連携済みの人にはLINEだけ', editable: 'FALSE' },
+  { key: 'line_follow_text', value: '', description: 'フォローLINEの文面（1〜1000字。変数 buyer_name shop_name ship_date review_url order_history_url）', editable: 'FALSE' },
+  { key: 'line_thanks_enabled', value: 'false', description: 'レビューお礼をLINEでも送るか(true/false)', editable: 'FALSE' },
+  { key: 'line_thanks_text', value: '', description: 'お礼LINEの文面（1〜1000字。変数に rating coupon_url coupon_valid_until も使える）', editable: 'FALSE' },
+  { key: 'line_greeting_text', value: '', description: '友だち追加のあいさつ文（1〜1000字。空ならあいさつを送らない）', editable: 'FALSE' },
+  { key: 'line_friend_coupon_url', value: '', description: '友だち追加クーポンのURL（https かつ *.rakuten.co.jp のみ。空欄可。あいさつ文の末尾に付く）', editable: 'FALSE' },
 ];
 
 const MAX_SENDS_PER_RUN_DEFAULT_ = 50;

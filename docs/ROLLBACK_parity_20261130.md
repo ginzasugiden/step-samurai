@@ -56,3 +56,16 @@ clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1EUtC8oXGpF
 - **設定だけで止める: `follow_trigger` を空または `ship` に戻す**（メール設定画面のフォローメールで「発送日から」を選んで保存）。その時点から送信日の計算は従来と同じになる。
 - コードを戻した場合、追加した4列は古いコードでも値が保持される（`buildOrderRow_` はヘッダに無い列以外を触らず、扱わない列の既存値を残す）。列は消さなくてよい。
 - 配送会社への通信は実装していないので、止めるべき外部通信は無い。
+
+## PHASE 4（LINE 機能）
+
+タグ: `backup/pre-phase4-20261130`
+
+- 追加されたもの: settings キー `line_enabled`（既定 false）ほか `line_*`、`tenant_secrets` の `kind='line'` の行、テナントシートの `line_codes` / `line_links` / `line_users` / `line_sends` タブ（LINE を有効にした店舗で必要になったときだけ作られる）、`lolipop/line_webhook.php`（サーバへの配置は人の作業）、規約 v1.4（`TERMS_VERSION`）。
+- **設定だけで止める（最優先）: その店舗の `line_enabled` を `false` に戻す。** その時点から LINE への送信・連携コードの発行・Webhook の受け付け・シークレットの復号は一切行われず、フォローメール・レビューお礼は従来どおりメールだけになる。文面の `{{line_link_url}}` の行は自動で消える。
+- 全店舗の Webhook を止める: ロリポップから `line_webhook.php` を削除する（または Script Properties の `BRIDGE_TOKEN` を外す。ただし `BRIDGE_TOKEN` は fincode の Webhook と共用なので、外すと課金の通知も止まる）。
+- コードを戻す前に確認すること:
+  - 文面に `{{line_link_url}}` を書いた店舗があると、古いコードではその文字がそのまま送られる。**コードを戻す前に文面から消すこと。**
+  - 「連携済みの人には LINE のみ」で送った分は、sends に type `follow`・template_id `line_follow` で記録されている。古いコードでも「送信済み」と判定されるので、メールが重ねて送られることはない。
+  - 規約の版を 1.3 に戻す場合は `terms.html`・`gas/src/onboarding.gs`・`webui/onboard.js`・`webui/storecommon.js` を同時に戻す。v1.4 に同意済みの記録（billing_events）は残しておいてよい。
+- LINE のチャネルアクセストークンを無効にしたい場合は、LINE Developers 側でトークンを再発行する（ステップ侍側の登録は `tenant_secrets` の `kind='line'` の行。店舗の解約時の削除処理で一緒に消える）。

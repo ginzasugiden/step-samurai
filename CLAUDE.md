@@ -120,4 +120,8 @@ cd gas && clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1
 - sync_alerts の【要対応】メール: 店舗宛ては問題発生（`ext_problem_since`）から 14 日まで（`SYNC_ALERT_STORE_MAX_DAYS_`。14日ちょうどは送る）。14 日を過ぎたら店舗宛ては送らず、運営（ADMIN_EMAIL）へ 7 日ごとに1通だけ（`SYNC_ALERT_ADMIN_INTERVAL_DAYS_`、段階名 `admin_week:<k>`、判定は `planSyncAlert_`）。運営画面の要対応一覧には出し続ける（`store_mail_stopped`）。status が active 以外、または有効な ext_review トークンが無い店舗には店舗宛ても運営宛ても送らない。取り込みが成功すればリセット。週1回の運営宛てを止めるには、トークンを失効するか店舗を active 以外にする。
 - 拡張の自動同期の説明は「Chrome が起動していて楽天 RMS にログインしている間、3時間ごと。手動でも実行できる」に統一（v1.1.0 の実装＝`extension/lib/config.js` の `AUTO_SYNC_MINUTES: 180`。規約 第5条の2・ガイド・ストア資料・メール文例）。規約の版は 1.4 のまま。`extension/options.html` の権限説明の修正は次回の拡張リリースで反映される（公開中の 1.1.0 の画面は古い文言のまま）。
 
+**モニター応募の締切延長（@36、2026-11-30）**（戻すときのタグは `backup/pre-apply-deadline-20261130`）
+- 締切は 2026-12-21（JST 23:59:59 まで受付）。日付を持つ場所は3つで、変えるときは同時に直す: `gas/src/apply.gs` の `MONITOR_APPLY_DEADLINE_MS_`（GAS の `clasp deploy` が必要）、`apply.html` の `data-deadline` と表示、LP `index.html` の `data-deadline`（2か所）と表示。3つの日付が一致していることは `tests/apply_tests.js` が確認する。
+- 本番の受付へテスト応募を送らない（applications タブに実データが入り、運営に通知が飛ぶ）。疎通の確認は Turnstile トークンなしの `monitor_apply`（`not_ready` か `verify_failed` で返り、シートへ書く前に終わる）で行う。
+
 - テスト発行: GAS エディタで `dryRunCouponIssueTestTokyoflower`（送らずに XML を確認）→ `runCouponIssueTestTokyoflower`（定額100円・1枚・2日間を1回だけ発行。`coupon_api_enabled` は見ない・変えない）。発行したテスト用クーポンは RMS で削除する。

@@ -116,4 +116,8 @@ cd gas && clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1
 - 自動送信: 友だち追加のあいさつ（1人1回）／フォローLINE（`line_follow_mode`: `both`＝メールの後に LINE、`line_only`＝連携済みの人には LINE だけ。LINE が失敗したらメールに切り替え）／お礼LINE（`line_thanks_enabled`。お礼メールの送信成功後に1回）。送信記録は `line_sends`、月の送信数は店舗画面に表示。
 - 規約は v1.4（`TERMS_VERSION` は `gas/src/onboarding.gs`・`webui/onboard.js`・`webui/storecommon.js` を同時に更新）。既存店舗に再同意は強制せず、LINE の有効化とクーポン自動発行の保存のときだけ v1.4 への同意を求める。
 
+**小修正（@35、2026-11-30）**（戻すときのタグは `backup/pre-fix-20261130b`。対象は `gas/src` `terms.html` `guide.html` `docs/store`）
+- sync_alerts の【要対応】メール: 店舗宛ては問題発生（`ext_problem_since`）から 14 日まで（`SYNC_ALERT_STORE_MAX_DAYS_`。14日ちょうどは送る）。14 日を過ぎたら店舗宛ては送らず、運営（ADMIN_EMAIL）へ 7 日ごとに1通だけ（`SYNC_ALERT_ADMIN_INTERVAL_DAYS_`、段階名 `admin_week:<k>`、判定は `planSyncAlert_`）。運営画面の要対応一覧には出し続ける（`store_mail_stopped`）。status が active 以外、または有効な ext_review トークンが無い店舗には店舗宛ても運営宛ても送らない。取り込みが成功すればリセット。週1回の運営宛てを止めるには、トークンを失効するか店舗を active 以外にする。
+- 拡張の自動同期の説明は「Chrome が起動していて楽天 RMS にログインしている間、3時間ごと。手動でも実行できる」に統一（v1.1.0 の実装＝`extension/lib/config.js` の `AUTO_SYNC_MINUTES: 180`。規約 第5条の2・ガイド・ストア資料・メール文例）。規約の版は 1.4 のまま。`extension/options.html` の権限説明の修正は次回の拡張リリースで反映される（公開中の 1.1.0 の画面は古い文言のまま）。
+
 - テスト発行: GAS エディタで `dryRunCouponIssueTestTokyoflower`（送らずに XML を確認）→ `runCouponIssueTestTokyoflower`（定額100円・1枚・2日間を1回だけ発行。`coupon_api_enabled` は見ない・変えない）。発行したテスト用クーポンは RMS で削除する。

@@ -73,4 +73,14 @@ cd gas && clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1
 
 ### Drive スコープ（2026-10-25〜）
 - 最終削除（`purge.gs` の `setTrashed`）が権限不足で失敗していたため、`appsscript.json` に `oauthScopes` を明示し `drive` を追加（spreadsheets / script.external_request / script.send_mail / script.scriptapp も併記。明示すると自動検出が無効になるため、使用サービスを増やしたら必ず追記する。回帰テスト: `tests/admin_ui_tests.js`）。
-- スコープ追加のため GAS エディタで ginzasugiden による再承認（権限を確認→許可）が必要だった。承認前は毎時トリガー（:42）が失敗しうる。デプロイは既存ID（@21 でスコープ追加。最新は @25＝セキュリティ第3弾、2026-11-03）。
+- スコープ追加のため GAS エディタで ginzasugiden による再承認（権限を確認→許可）が必要だった。承認前は毎時トリガー（:42）が失敗しうる。デプロイは既存ID（@21 でスコープ追加。@25＝セキュリティ第3弾、2026-11-03。@29＝★段階別レビューお礼、2026-11-08。以降は下の「機能追加（2026-11-30〜）」）。
+
+### 機能追加（2026-11-30〜）
+ロールバックは `docs/ROLLBACK_parity_20261130.md`（PHASE ごとのタグ `backup/pre-phaseN-20261130`）。経緯と判断の根拠は `docs/ops/REPORT_parity_20261130.md`、着手前の監査は `docs/ops/AUDIT_20261130.md`。
+
+**PHASE 0（@30）**
+- tokyoflower の暫定例外（段階未保存でも旧 min_rating 方式で送る）は削除済み。**段階設定が未保存の店舗は例外なくレビューお礼を送らない**。旧キー `review_thanks_min_rating` は店舗画面で参考表示のみ（`STORE_READONLY_SETTING_KEYS_`。`migrateTenantTiers_` が区切りへ写すときだけ読む）。
+- licenseKey の期限（`license_alerts.gs`）: 期限は `getLicenseExpiresAt_`（rms meta の `license_expires_at` → `expiry` → settings `license_expires_at` → api_key シート）。店舗は settings.html「楽天APIキーの期限」で入力。日次 `runLicenseCheck` → `processLicenseAlerts_` が active 店舗の shop_email へ【要対応】メール（14・7・3日前、当日、超過後は毎日。記録はマスターの `license_alerts` タブ）。店舗画面の帯は `get_license_status`、運営画面の要対応は `list_license_problems`。
+- 楽天APIが 401/403 を返すと Script Properties `RMS_AUTH_ERROR_SINCE__<tenant_id>` に時刻を記録し、同じ警告経路に載せる（200 が返るか、キー更新が成功すると消える。テナントシートには書かない）。
+- GAS エディタ用 `auditParityStatus()`: テナントごとの status / billing / 拡張の状態 / review_mode / 直近7日の送信数・失敗数を実行ログへ（読み取りのみ・秘密値なし）。
+- `tests/apply_tests.js` は vm 内の現在時刻を応募締切前に固定している（実時刻に依存させない）。

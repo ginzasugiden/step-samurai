@@ -351,6 +351,8 @@ function buildCouponIssueXml_(p) {
   if (!(int(p.discountFactor) >= 1)) errors.push('discountFactor は1以上の整数');
   if (int(p.discountType) === 2 && int(p.discountFactor) > 99) errors.push('定率の discountFactor は99以下');
   if (!(int(p.memberAvailMaxCount) >= 0)) errors.push('memberAvailMaxCount は0以上の整数');
+  const hasMin = !(p.minAmount === undefined || p.minAmount === null || p.minAmount === '');
+  if (hasMin && !(int(p.minAmount) >= 0 && int(p.minAmount) <= 999999999)) errors.push('minAmount は0〜999999999の整数');
   if (errors.length) return { ok: false, xml: '', errors: errors };
 
   const fmt = d => Utilities.formatDate(d, 'Asia/Tokyo', "yyyy-MM-dd'T'HH:mm:ss'+09:00'");
@@ -372,9 +374,20 @@ function buildCouponIssueXml_(p) {
   //  minimal  : 動作実績のある他実装（JakeJP/Rakuten.RMS.Api のサンプル）と同じ最小項目 + multiRankCond
   //  go_model : bububa/rakuten-go の CouponToIssue が常に出力する項目（purchaseHistoryCond>type, birthmonthCond）まで
   //  legacy   : 従来形（既定。挙動を変えない）
+  //  standard : 自動発行（review お礼）用。minimal と同じ構成＋利用金額条件（otherConditions>otherCondition: RS003＝利用金額, startValue＝最低金額）。
+  //             照合元: JakeJP/Rakuten.RMS.Api（src/Rakuten.RMS.Api/CouponAPI/Models.cs の CouponToIssue、docs/CouponAPI.md のサンプル。
+  //             multiRankCond [0] / combineFlag 0 / displayFlag 0）と bububa/rakuten-go（webservice/rms/model/coupon/issue.go）。
+  //             minAmount（1以上の整数）があるときだけ otherConditions を出す。0・未指定は出さない。
+  //             itemType: 1単一商品/3複数商品/4受注/5送料無料、discountType: 1定額/2定率/4送料無料（ここでは itemType=4 固定）
   const variant = p.variant || 'legacy';
   let cond;
-  if (variant === 'minimal') {
+  if (variant === 'standard') {
+    cond = '<multiRankCond><rankCond>0</rankCond></multiRankCond><combineFlag>0</combineFlag><displayFlag>0</displayFlag>';
+    if (hasMin && int(p.minAmount) >= 1) {
+      cond += '<otherConditions><otherCondition><conditionTypeCode>RS003</conditionTypeCode>' +
+              `<startValue>${int(p.minAmount)}</startValue></otherCondition></otherConditions>`;
+    }
+  } else if (variant === 'minimal') {
     cond = '<multiRankCond><rankCond>0</rankCond></multiRankCond><combineFlag>0</combineFlag><displayFlag>0</displayFlag>';
   } else if (variant === 'go_model') {
     cond = '<purchaseHistoryCond><type>0</type></purchaseHistoryCond><multiRankCond><rankCond>0</rankCond></multiRankCond>' +

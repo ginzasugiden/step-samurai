@@ -18,15 +18,19 @@ const MAIL_BODY_MAX_ = 5000;
 const FOLLOW_DELAY_MIN_ = 1;
 const FOLLOW_DELAY_MAX_ = 30;
 const TOS_COUPON_VERSION_ = '1.3';   // 段階別クーポンの保存に必要な規約バージョン
+const TOS_COUPON_API_VERSION_ = '1.4';   // クーポン自動発行（api モード）の保存に必要な規約バージョン
 
-// 画面・プレビューに出す使える変数（{{...}} が正式。{coupon_url} {rating} は単括弧でも書ける）
-const TIER_MAIL_VARIABLES_ = ['buyer_name', 'shop_name', 'ship_date', 'shop_signature', 'review_url', 'order_history_url', 'rating', 'coupon_url'];
+// 画面・プレビューに出す使える変数（{{...}} が正式。{coupon_url} {rating} は単括弧でも書ける）。coupon_valid_until は自動発行のときだけ有効期限が入る（URL登録は空）
+const TIER_MAIL_VARIABLES_ = ['buyer_name', 'shop_name', 'ship_date', 'shop_signature', 'review_url', 'order_history_url', 'rating', 'coupon_url', 'coupon_valid_until'];
+
+const TIER_COUPON_FIELDS_ = ['mode', 'discount_type', 'discount_value', 'valid_days', 'min_amount', 'once'];
 
 // 履歴（settings_history）の対象キー。送信除外・フォロー2通目3通目のキーも含める
 const REVIEW_TIER_SETTING_KEYS_ = (function () {
   const keys = ['follow_delay_days', 'review_tier_count', 'review_tier_b1', 'review_tier_b2', 'tier_coupon_diff_agreed_at', 'tier_coupon_diff_agreed_by',
     'exclude_item_codes', 'follow_min_amount', 'follow_repeat_suppress_days', 'follow_steps_since'];
   for (let n = 1; n <= TIER_MAX_; n++) ['enabled', 'subject', 'body', 'coupon_url'].forEach(f => keys.push(`tier${n}_${f}`));
+  for (let n = 1; n <= TIER_MAX_; n++) TIER_COUPON_FIELDS_.forEach(f => keys.push(`tier${n}_coupon_${f}`));
   [2, 3].forEach(n => ['enabled', 'days', 'subject', 'body'].forEach(f => keys.push(`follow_step${n}_${f}`)));
   return keys;
 })();
@@ -123,7 +127,7 @@ function applyCouponLine_(text, couponUrl, isSubject) {
 
 /** 段階メールの件名・本文を組み立てる。vars に coupon_url / rating を足して renderTemplate_ へ */
 function renderTierMail_(tierCfg, vars, rating) {
-  const v = Object.assign({}, vars, { coupon_url: tierCfg.coupon_url || '', rating: rating === undefined || rating === null ? '' : String(rating) });
+  const v = Object.assign({}, vars, { coupon_url: tierCfg.coupon_url || '', coupon_valid_until: tierCfg.coupon_valid_until || '', rating: rating === undefined || rating === null ? '' : String(rating) });
   return {
     subject: renderTemplate_(applyCouponLine_(tierCfg.subject, tierCfg.coupon_url, true), v),
     body: renderTemplate_(applyCouponLine_(tierCfg.body, tierCfg.coupon_url, false), v),
@@ -141,6 +145,20 @@ function settingMap_(tenantId) {
 
 function isTrueStr_(v) { return String(v || '').toLowerCase() === 'true'; }
 
+/** 設定マップから段階 n のクーポン設定（URL登録／自動発行）を読む。数値項目は未設定なら null、once は 'false' 以外を true とする */
+function tierCouponFromMap_(m, n) {
+  const num = v => (v === undefined || v === null || String(v).trim() === '' || isNaN(Number(v)) ? null : Number(v));
+  const mode = String(m[`tier${n}_coupon_mode`] || '');
+  return {
+    mode: mode === 'api' ? 'api' : (mode === 'url' ? 'url' : ''),
+    discount_type: num(m[`tier${n}_coupon_discount_type`]),
+    discount_value: num(m[`tier${n}_coupon_discount_value`]),
+    valid_days: num(m[`tier${n}_coupon_valid_days`]),
+    min_amount: num(m[`tier${n}_coupon_min_amount`]),
+    once: String(m[`tier${n}_coupon_once`] || '').toLowerCase() !== 'false',
+  };
+}
+
 /**
  * 段階設定を読む。未保存（review_tier_count が空/不正）なら null。
  * 戻り値: { count, b1, b2, ranges, tiers:{1:{enabled,subject,body,coupon_url},...} }（使われない段階の値は tiers に含めない）
@@ -156,6 +174,7 @@ function getReviewTierConfig_(tenantId) {
       subject: String(m[`tier${n}_subject`] || ''),
       body: String(m[`tier${n}_body`] || ''),
       coupon_url: String(m[`tier${n}_coupon_url`] || ''),
+      coupon: tierCouponFromMap_(m, n),
     };
   }
   return { count: v.count, b1: v.b1, b2: v.b2, ranges: v.ranges, tiers: tiers };
@@ -206,6 +225,12 @@ function currentFollowDelay_(tenantId) {
 function hasAgreedCouponTerms_(tenantId) {
   const v = latestTermsVersionFor_(tenantId);
   return !!v && compareTermsVersion_(v, TOS_COUPON_VERSION_) >= 0;
+}
+
+/** 規約 v1.4 以降に同意済みか（クーポン自動発行 api モードの保存条件） */
+function hasAgreedCouponApiTerms_(tenantId) {
+  const v = latestTermsVersionFor_(tenantId);
+  return !!v && compareTermsVersion_(v, TOS_COUPON_API_VERSION_) >= 0;
 }
 
 function compareTermsVersion_(a, b) {
@@ -287,6 +312,36 @@ function validateFollowStepsPayload_(steps, d1, cur) {
 }
 
 /**
+ * 段階ごとの coupon 入力の検証（書き込みはしない）。入力: { mode:'url'|'api', discount_type, discount_value, valid_days, min_amount, once }
+ * 戻り値: { ok:true, coupon:{mode,...} } | { ok:false, error }（bad_coupon_mode / bad_coupon_discount / bad_coupon_valid_days / bad_coupon_min_amount）
+ * mode='url' のときは他の項目を見ない。api のとき once が省略されたら true（1人1回）。
+ */
+function validateTierCouponInput_(cp) {
+  if (cp === null || typeof cp !== 'object') return { ok: false, error: 'bad_coupon_mode' };
+  const mode = cp.mode;
+  if (mode !== 'url' && mode !== 'api') return { ok: false, error: 'bad_coupon_mode' };
+  if (mode === 'url') return { ok: true, coupon: { mode: 'url' } };
+  const intOf = v => {
+    if (typeof v === 'number') return Number.isInteger(v) ? v : NaN;
+    return /^\d+$/.test(String(v === undefined || v === null ? '' : v).trim()) ? Number(String(v).trim()) : NaN;
+  };
+  const dt = intOf(cp.discount_type), dv = intOf(cp.discount_value);
+  if (dt !== 1 && dt !== 2) return { ok: false, error: 'bad_coupon_discount' };
+  if (!(dv >= 1) || dv > (dt === 1 ? 99999 : 99)) return { ok: false, error: 'bad_coupon_discount' };
+  const vd = intOf(cp.valid_days);
+  if (!(vd >= 1 && vd <= 90)) return { ok: false, error: 'bad_coupon_valid_days' };
+  const ma = cp.min_amount === undefined || cp.min_amount === null || cp.min_amount === '' ? 0 : intOf(cp.min_amount);
+  if (!(ma >= 0 && ma <= 999999)) return { ok: false, error: 'bad_coupon_min_amount' };
+  let once = true;
+  if (cp.once !== undefined && cp.once !== null) {
+    if (cp.once === true || cp.once === 'true') once = true;
+    else if (cp.once === false || cp.once === 'false') once = false;
+    else return { ok: false, error: 'bad_coupon_mode' };
+  }
+  return { ok: true, coupon: { mode: 'api', discount_type: dt, discount_value: dv, valid_days: vd, min_amount: ma, once: once } };
+}
+
+/**
  * 店舗設定の保存。payload の形:
  *  { follow:{delay_days,subject,body,steps?:{2:{enabled,days,subject,body},3:{...}}}, review:{tier_count,b1,b2,tiers:{1:{enabled,subject,body,coupon_url},...}},
  *    exclusion?:{item_codes,min_amount,repeat_suppress_days}, confirm_diff_coupon:bool }
@@ -346,6 +401,7 @@ function saveStoreSettings_(tenantId, payload, savedBy) {
     const bv = validateTierBoundaries_(r.tier_count, r.b1, r.b2);
     if (!bv.ok) return { ok: false, error: bv.error };
     const tiersIn = r.tiers || {};
+    const effCouponByTier = {};   // 段階ごとの保存後のクーポン設定（異なるクーポンの判定用）
     writes.review_tier_count = String(bv.count);
     writes.review_tier_b1 = bv.b1 === null ? '' : String(bv.b1);
     writes.review_tier_b2 = bv.b2 === null ? '' : String(bv.b2);
@@ -363,6 +419,30 @@ function saveStoreSettings_(tenantId, payload, savedBy) {
       writes[`tier${n}_subject`] = String(t.subject || '');
       writes[`tier${n}_body`] = String(t.body || '');
       writes[`tier${n}_coupon_url`] = cu.value;
+      // クーポン方式（t.coupon を省略したら既存値を変えない）
+      let effCoupon = tierCouponFromMap_(before, n);
+      if (t.coupon !== undefined) {
+        const cv = validateTierCouponInput_(t.coupon);
+        if (!cv.ok) return { ok: false, error: cv.error, tier: n };
+        writes[`tier${n}_coupon_mode`] = cv.coupon.mode;
+        if (cv.coupon.mode === 'api') {
+          const prev = effCoupon;
+          const apiChanged = prev.mode !== 'api' || TIER_COUPON_FIELDS_.slice(1).some(f => prev[f] !== cv.coupon[f]);
+          if (apiChanged) {
+            if (!isCouponApiActive_(tenantId)) return { ok: false, error: 'coupon_api_not_enabled', tier: n };   // 運営が有効化した店舗だけ
+            if (!hasAgreedCouponApiTerms_(tenantId)) return { ok: false, error: 'terms_required', tier: n };    // 規約 v1.4 未同意は API 直叩きでも保存不可
+          }
+          writes[`tier${n}_coupon_discount_type`] = String(cv.coupon.discount_type);
+          writes[`tier${n}_coupon_discount_value`] = String(cv.coupon.discount_value);
+          writes[`tier${n}_coupon_valid_days`] = String(cv.coupon.valid_days);
+          writes[`tier${n}_coupon_min_amount`] = String(cv.coupon.min_amount);
+          writes[`tier${n}_coupon_once`] = cv.coupon.once ? 'true' : 'false';
+          effCoupon = cv.coupon;
+        } else {
+          effCoupon = Object.assign({}, effCoupon, { mode: 'url' });   // url に戻しても自動発行の設定値は保持する（送信には使われない）
+        }
+      }
+      effCouponByTier[n] = effCoupon;
       [t.subject, t.body].forEach(s => findUnknownTierPlaceholders_(String(s || '')).forEach(u => warnings.push(`不明な変数 ${u}（段階${n}）`)));
       if (cu.value !== String(before[`tier${n}_coupon_url`] || '')) couponUrlsTouched = true;
     }
@@ -370,7 +450,12 @@ function saveStoreSettings_(tenantId, payload, savedBy) {
 
     // 段階ごとに異なるクーポン設定の判定（有効な段階のURL＝空欄も含めて2種類以上）
     const used = [];
-    for (let n = 1; n <= bv.count; n++) if (writes[`tier${n}_enabled`] === 'true') used.push(writes[`tier${n}_coupon_url`]);
+    for (let n = 1; n <= bv.count; n++) {
+      if (writes[`tier${n}_enabled`] !== 'true') continue;
+      const ec = effCouponByTier[n];
+      // url モードは従来どおりURLで比較。api モードは「mode＋割引種別＋値＋最低金額」で比較
+      used.push(ec && ec.mode === 'api' ? `api|${ec.discount_type}|${ec.discount_value}|${ec.min_amount}` : writes[`tier${n}_coupon_url`]);
+    }
     const differs = used.length > 1 && used.some(u => u !== used[0]);
     const anyCoupon = Object.keys(writes).some(k => /^tier\d_coupon_url$/.test(k) && writes[k] !== '');
 
@@ -416,7 +501,8 @@ function getStoreSettings_(tenantId) {
   const f = getTenantTemplateRaw_(tenantId, 'follow_v1');
   const tiers = {};
   for (let n = 1; n <= TIER_MAX_; n++) {
-    tiers[n] = { enabled: isTrueStr_(m[`tier${n}_enabled`]), subject: m[`tier${n}_subject`] || '', body: m[`tier${n}_body`] || '', coupon_url: m[`tier${n}_coupon_url`] || '' };
+    tiers[n] = { enabled: isTrueStr_(m[`tier${n}_enabled`]), subject: m[`tier${n}_subject`] || '', body: m[`tier${n}_body`] || '', coupon_url: m[`tier${n}_coupon_url`] || '',
+      coupon: tierCouponFromMap_(m, n) };
   }
   const cfg = getReviewTierConfig_(tenantId);
   const steps = {};
@@ -431,7 +517,8 @@ function getStoreSettings_(tenantId) {
     exclusion: { item_codes: String(m.exclude_item_codes || ''), min_amount: rules.min_amount || 0, repeat_suppress_days: rules.repeat_days || 0 },
     review: { configured: !!cfg, tier_count: cfg ? cfg.count : 2, b1: cfg ? cfg.b1 : 3, b2: cfg ? cfg.b2 : null, tiers: tiers },
     variables: TIER_MAIL_VARIABLES_,
-    terms: { current: TERMS_VERSION, agreed: latestTermsVersionFor_(tenantId), coupon_ok: hasAgreedCouponTerms_(tenantId) },
+    terms: { current: TERMS_VERSION, agreed: latestTermsVersionFor_(tenantId), coupon_ok: hasAgreedCouponTerms_(tenantId), coupon_api_ok: hasAgreedCouponApiTerms_(tenantId) },
+    coupon_api: { enabled: isCouponApiActive_(tenantId) },
     diff_coupon_agreed_at: m.tier_coupon_diff_agreed_at || '',
   };
 }
@@ -471,7 +558,14 @@ function buildStoreMail_(tenantId, type, tierNo, draft) {
     if (!cu.ok) return { ok: false, error: cu.error };
     const range = cfg ? cfg.ranges.find(x => x.tier === n) : null;
     const sampleRating = range ? range.from : 5;
-    const out = renderTierMail_({ subject: t.subject, body: t.body, coupon_url: cu.value }, vars, sampleRating);
+    const tierForMail = { subject: t.subject, body: t.body, coupon_url: cu.value };
+    // 自動発行（api モードで、この店舗が有効化済み）の段階は、発行後の URL・有効期限が入る位置をサンプル表示する
+    const cpMode = draft ? (draft.coupon && draft.coupon.mode) : (t.coupon && t.coupon.mode);
+    if (cpMode === 'api' && isCouponApiActive_(tenantId)) {
+      tierForMail.coupon_url = 'https://coupon.rakuten.co.jp/（発行されたクーポンのURLがここに入ります）';
+      tierForMail.coupon_valid_until = 'yyyy/MM/dd（発行時に決まる有効期限）';
+    }
+    const out = renderTierMail_(tierForMail, vars, sampleRating);
     return { ok: true, subject: out.subject, body: out.body };
   }
   return { ok: false, error: 'bad_type' };

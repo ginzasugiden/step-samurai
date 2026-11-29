@@ -57,7 +57,7 @@ $('login-btn').addEventListener('click', async () => {
   try {
     const r = await callApi('list_tenants');
     if (!r.ok) { $('login-error').textContent = 'ログイン失敗: ' + r.error; $('login-error').hidden = false; state.token = ''; return; }
-    state.tenants = r.tenants; renderTenants(); loadSystem(); loadSyncProblems(); loadLicenseProblems();
+    state.tenants = r.tenants; renderTenants(); loadSystem(); loadSyncProblems(); loadLicenseProblems(); loadCouponProblems();
     $('login-screen').hidden = true; $('app-screen').hidden = false;
   } catch (e) { $('login-error').textContent = '通信エラー: ' + e.message; $('login-error').hidden = false; }
   finally { busy($('login-btn'), false, 'ログイン'); hideOverlay(); }
@@ -94,9 +94,31 @@ async function loadLicenseProblems() {
     $('license-problems-card').hidden = r.problems.length === 0;
   } catch (e) { /* 一覧が出せなくても他の画面に影響させない */ }
 }
+async function loadCouponProblems() {
+  try {
+    const r = await callApi('list_coupon_problems'); if (!r.ok) return;
+    const tb = document.querySelector('#coupon-problems-table tbody'); tb.textContent = '';
+    r.problems.forEach(p => {
+      const tr = document.createElement('tr');
+      [p.tenant_id, p.shop_name, p.order_number, '段階' + p.tier_no, p.at, p.detail].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+      const td = document.createElement('td'); const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'secondary'; btn.textContent = '再試行';
+      btn.addEventListener('click', async () => {
+        const out = $('coupon-retry-result'); btn.disabled = true;
+        try {
+          const rr = await callApi('retry_coupon_issue', { tenant_id: p.tenant_id, order_number: p.order_number });
+          out.textContent = rr.ok ? `${p.tenant_id} / ${p.order_number}: 再試行を受け付けました。次の毎時実行で再び発行・送信を試みます。` : `${p.tenant_id} / ${p.order_number}: 再試行できませんでした（${rr.error}）。`;
+          out.className = 'msg ' + (rr.ok ? 'ok' : 'err');
+          if (rr.ok) loadCouponProblems();
+        } catch (e) { out.textContent = '通信に失敗しました: ' + e.message; out.className = 'msg err'; btn.disabled = false; }
+      });
+      td.appendChild(btn); tr.appendChild(td); tb.appendChild(tr);
+    });
+    $('coupon-problems-card').hidden = r.problems.length === 0;
+  } catch (e) { /* 一覧が出せなくても他の画面に影響させない */ }
+}
 async function reloadTenants() {
   const r = await callApi('list_tenants'); if (r.ok) { state.tenants = r.tenants; renderTenants(); }
-  loadSyncProblems(); loadLicenseProblems();
+  loadSyncProblems(); loadLicenseProblems(); loadCouponProblems();
   loadSystem();
   if (state.current) selectTenant(state.current.tenant_id);
 }

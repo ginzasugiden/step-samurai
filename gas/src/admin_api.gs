@@ -24,6 +24,7 @@ const ADMIN_ACTIONS_ = [
   'set_billing', 'ensure_billing_schema', 'purge_tenant',
   'issue_ext_token', 'revoke_ext_token', 'final_delete_tenant',
   'dry_run_review_tiers', 'list_sync_problems', 'list_license_problems',
+  'list_coupon_problems', 'retry_coupon_issue',
 ];
 
 const TENANT_ID_PATTERN_ = /^[a-z0-9][a-z0-9_-]{2,29}$/;
@@ -43,6 +44,8 @@ function handleAdminAction_(req) {
       case 'dry_run_review_tiers': return withTenant_(tenantId, () => dryRunReviewTiers(tenantId, payload.days));   // 送信せず、送る予定の内容を返す（review_tiers.gs）
       case 'list_sync_problems':  return jsonResponse_({ ok: true, problems: listSyncProblems_() });   // 拡張の取り込みが止まっている店舗（sync_alerts.gs）
       case 'list_license_problems': return jsonResponse_({ ok: true, problems: listLicenseProblems_() });   // 楽天APIのライセンスキーが期限切れ間近・認証エラーの店舗（license_alerts.gs）
+      case 'list_coupon_problems': return jsonResponse_({ ok: true, problems: listCouponProblems_() });   // クーポン自動発行に失敗した注文（coupon_issue.gs）
+      case 'retry_coupon_issue':  return withTenant_(tenantId, () => retryCouponIssue_(tenantId, payload.order_number));   // 失敗の記録を「再判定待ち」に戻す（次の毎時実行で再発行）
       case 'create_tenant':       return jsonResponse_(adminCreateTenant_(payload));
       case 'setup_config_sheets': return withTenant_(tenantId, () => ({ ok: true, result: setupTenantConfigSheets_(tenantId) }));
       case 'set_tenant_status':   return withTenant_(tenantId, () => adminSetStatus_(tenantId, String(payload.status || '')));

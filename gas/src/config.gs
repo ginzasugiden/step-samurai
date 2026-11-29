@@ -563,6 +563,25 @@ const TENANT_SETTING_DEFS_ = [
   { key: 'tier3_subject', value: '', description: '段階3の件名', editable: 'FALSE' },
   { key: 'tier3_body', value: '', description: '段階3の本文', editable: 'FALSE' },
   { key: 'tier3_coupon_url', value: '', description: '段階3のクーポンURL', editable: 'FALSE' },
+  { key: 'coupon_api_enabled', value: 'false', description: 'レビューお礼のクーポン自動発行を有効にするか。true のときだけ、api モードに設定された段階で発行する（運営のみ変更。未設定・false は従来のURL登録のみ＝fail-closed）', editable: 'FALSE' },
+  { key: 'tier1_coupon_mode', value: '', description: '段階1のクーポン方式（空/url=URL登録、api=自動発行）', editable: 'FALSE' },
+  { key: 'tier1_coupon_discount_type', value: '', description: '段階1の自動発行: 割引種別（1=定額 2=定率）', editable: 'FALSE' },
+  { key: 'tier1_coupon_discount_value', value: '', description: '段階1の自動発行: 割引値（定額1〜99999円 / 定率1〜99%）', editable: 'FALSE' },
+  { key: 'tier1_coupon_valid_days', value: '', description: '段階1の自動発行: 有効日数（1〜90）', editable: 'FALSE' },
+  { key: 'tier1_coupon_min_amount', value: '', description: '段階1の自動発行: 最低購入金額（0〜999999。0=条件なし）', editable: 'FALSE' },
+  { key: 'tier1_coupon_once', value: '', description: '段階1の自動発行: 1人1回(true/false)', editable: 'FALSE' },
+  { key: 'tier2_coupon_mode', value: '', description: '段階2のクーポン方式（空/url=URL登録、api=自動発行）', editable: 'FALSE' },
+  { key: 'tier2_coupon_discount_type', value: '', description: '段階2の自動発行: 割引種別（1=定額 2=定率）', editable: 'FALSE' },
+  { key: 'tier2_coupon_discount_value', value: '', description: '段階2の自動発行: 割引値', editable: 'FALSE' },
+  { key: 'tier2_coupon_valid_days', value: '', description: '段階2の自動発行: 有効日数（1〜90）', editable: 'FALSE' },
+  { key: 'tier2_coupon_min_amount', value: '', description: '段階2の自動発行: 最低購入金額（0=条件なし）', editable: 'FALSE' },
+  { key: 'tier2_coupon_once', value: '', description: '段階2の自動発行: 1人1回(true/false)', editable: 'FALSE' },
+  { key: 'tier3_coupon_mode', value: '', description: '段階3のクーポン方式（空/url=URL登録、api=自動発行）', editable: 'FALSE' },
+  { key: 'tier3_coupon_discount_type', value: '', description: '段階3の自動発行: 割引種別（1=定額 2=定率）', editable: 'FALSE' },
+  { key: 'tier3_coupon_discount_value', value: '', description: '段階3の自動発行: 割引値', editable: 'FALSE' },
+  { key: 'tier3_coupon_valid_days', value: '', description: '段階3の自動発行: 有効日数（1〜90）', editable: 'FALSE' },
+  { key: 'tier3_coupon_min_amount', value: '', description: '段階3の自動発行: 最低購入金額（0=条件なし）', editable: 'FALSE' },
+  { key: 'tier3_coupon_once', value: '', description: '段階3の自動発行: 1人1回(true/false)', editable: 'FALSE' },
   { key: 'last_review_sync_at', value: '', description: '拡張機能が最後にレビュー取込に成功した日時（JST）', editable: 'FALSE' },
   { key: 'ext_status', value: '', description: '拡張機能の最新状態 ok / not_logged_in / failed', editable: 'FALSE' },
   { key: 'ext_status_at', value: '', description: '拡張機能が最後に状態を送ってきた日時（JST）', editable: 'FALSE' },
@@ -610,6 +629,14 @@ function checkGoLiveDateNotPast_(value) {
 /** クーポン発行の有効化（settings.coupon_enabled が 'true' のときだけ true。未設定・タブ無しは false） */
 function isTenantCouponEnabled_(tenantId) {
   return String(getTenantSettingValue_(tenantId, 'coupon_enabled') || '').toLowerCase() === 'true';
+}
+
+/**
+ * クーポン自動発行（レビューお礼の api モード）が有効か。settings.coupon_api_enabled が 'true' と厳密一致のときだけ true
+ * （未設定・タブ無し・'TRUE'・'false' などは false＝fail-closed）。課金は呼び出し時に billingAllows_ で別途確認する。coupon_issue.gs 参照
+ */
+function isCouponApiActive_(tenantId) {
+  return getTenantSettingValue_(tenantId, 'coupon_api_enabled') === 'true';
 }
 
 /** レビューお礼メールの対象下限日 'yyyy-MM-dd'。未設定/不正なら null（呼び出し側で全スキップ＝fail-closed） */

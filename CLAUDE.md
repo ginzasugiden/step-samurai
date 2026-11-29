@@ -93,3 +93,11 @@ cd gas && clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1
 - フォロー2通目・3通目（`follow_step2_*` `follow_step3_*`、sends の type は `follow2` `follow3`）: 既定オフ。`follow_steps_since`（初めて有効にした日が自動で入る）より前に発送した注文には送らない＝未設定なら一切送らない。レビュー済みの注文には送らない。前の通から24時間は次の通を送らない。上限 `max_sends_per_run` は1〜3通目の合計。
 - 同梱チラシ `webui/flyer.html`: QR は自前実装 `webui/lib/qr.js`（外部ライブラリ・CDN なし）。変更したら `node tools/qr_verify.js <出力先>` で OpenCV の復号確認をする（Python の cv2 が必要）。
 - 資料（.md）にバッククォートを含む文を足すときは Edit / Write ツールを使う（シェル経由だとコード表記が消える）。
+
+**PHASE 2（@32）クーポンの自動発行**（実発行は未実施。人が `runCouponIssueTestTokyoflower` で確認するまで本番で有効にしない）
+- 楽天への書き込み API の例外はこの1本だけ: `coupon_issue.gs` の `issueReviewCoupon_`（`POST /es/1.0/coupon/issue`）。条件は settings `coupon_api_enabled` が厳密に `true`（運営だけが変えられる・既定 false）＋課金OK＋その★段階の `tier{N}_coupon_mode` が `api`＋dry_run でない。条件を満たさない店舗の送信経路・対象・文面は従来と同じ（テストで固定）。
+- リクエスト形式は `buildCouponIssueXml_` の variant `standard`（multiRankCond 0 / combineFlag 0 / displayFlag 0、最低金額は otherConditions の RS003）。公式ドキュメント（R-Login 必須）は未確認で、公開実装2つ（JakeJP/Rakuten.RMS.Api、bububa/rakuten-go）と照合した形。既定の variant は `legacy` のまま（旧経路を変えない）。
+- 発行はお礼メール送信の直前に1注文1枚（発行上限1・開始は現在+65分）。冪等キー `tenant|注文番号|段階` をテナントシートの `coupon_issues` タブに記録し、発行済みなら再利用する。
+- 発行失敗: お礼メールは送らず sends に `send_failed: coupon_issue_failed` を記録（自動では再試行しない）。運営画面の要対応「クーポン発行に失敗した注文」（`list_coupon_problems`）から再試行（`retry_coupon_issue`）。**再試行の前に RMS のクーポン管理で実際に発行されていないか確認する**（応答だけ失敗した場合の二重発行を避ける）。
+- 自動発行の保存には規約 v1.4 以上の同意が必要（`TOS_COUPON_API_VERSION_`）。
+- テスト発行: GAS エディタで `dryRunCouponIssueTestTokyoflower`（送らずに XML を確認）→ `runCouponIssueTestTokyoflower`（定額100円・1枚・2日間を1回だけ発行。`coupon_api_enabled` は見ない・変えない）。発行したテスト用クーポンは RMS で削除する。

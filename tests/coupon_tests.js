@@ -87,6 +87,35 @@ t('go_model: purchaseHistoryCond>type と birthmonthCond を追加、ageRange/pr
   assert.ok(r.xml.includes('<purchaseHistoryCond><type>0</type></purchaseHistoryCond>') && r.xml.includes('<birthmonthCond>0</birthmonthCond>')); assert.ok(!/ageRangeCond|multiPrefectureCond/.test(r.xml)); });
 t('variant 省略（本番パイプライン）は従来形 legacy のまま', () => { const r = ctx.buildCouponIssueXml_(base()); assert.ok(r.xml.includes('<multiPrefectureCond>') && r.xml.includes('<ageRangeCond>')); });
 
+console.log('variant standard（自動発行用）');
+// 照合元: JakeJP/Rakuten.RMS.Api（src/Rakuten.RMS.Api/CouponAPI/Models.cs の CouponToIssue、docs/CouponAPI.md のサンプル。multiRankCond [0] / combineFlag 0 / displayFlag 0、
+// otherConditions>otherCondition>{conditionTypeCode, startValue}。RS003＝利用金額）と bububa/rakuten-go（webservice/rms/model/coupon/issue.go）。
+// 従来形が送っていた ageRangeCond 0/0・multiPrefectureCond=NONE は含めない。
+const STD_HEAD = '<?xml version="1.0" encoding="UTF-8"?><request><couponIssueRequest><coupon><couponName>テスト</couponName><couponCaption>cap</couponCaption>' +
+  '<couponStartDate>2026-09-29T13:05:00+09:00</couponStartDate><couponEndDate>2026-10-02T12:00:00+09:00</couponEndDate><issueCount>1</issueCount><itemType>4</itemType>';
+const STD_COND = '<multiRankCond><rankCond>0</rankCond></multiRankCond><combineFlag>0</combineFlag><displayFlag>0</displayFlag>';
+const STD_TAIL = '</coupon></couponIssueRequest></request>';
+const std = o => ctx.buildCouponIssueXml_(Object.assign(base(), { variant: 'standard' }, o));
+t('定額・minAmount なし: 文字列まるごと固定（otherConditions は出ない）', () => {
+  assert.equal(std({}).xml, STD_HEAD + '<discountType>1</discountType><discountFactor>100</discountFactor><memberAvailMaxCount>1</memberAvailMaxCount>' + STD_COND + STD_TAIL);
+  assert.equal(std({ minAmount: 0 }).xml, std({}).xml, 'minAmount=0 も出さない'); assert.equal(std({ minAmount: '' }).xml, std({}).xml); });
+t('定額・minAmount あり: RS003 の otherConditions が末尾（combine/displayFlag の後）に付く', () => {
+  assert.equal(std({ minAmount: 3000 }).xml, STD_HEAD + '<discountType>1</discountType><discountFactor>100</discountFactor><memberAvailMaxCount>1</memberAvailMaxCount>' + STD_COND +
+    '<otherConditions><otherCondition><conditionTypeCode>RS003</conditionTypeCode><startValue>3000</startValue></otherCondition></otherConditions>' + STD_TAIL); });
+t('定率・memberAvailMaxCount=0（1人1回でない）: 文字列まるごと固定', () => {
+  assert.equal(std({ discountType: 2, discountFactor: 10, memberAvailMaxCount: 0, minAmount: 1 }).xml, STD_HEAD + '<discountType>2</discountType><discountFactor>10</discountFactor><memberAvailMaxCount>0</memberAvailMaxCount>' + STD_COND +
+    '<otherConditions><otherCondition><conditionTypeCode>RS003</conditionTypeCode><startValue>1</startValue></otherCondition></otherConditions>' + STD_TAIL); });
+t('XML特殊文字は standard でもエスケープされる', () => { const r = std({ name: 'A&B<C>"D\'' }); assert.ok(r.xml.includes('<couponName>A&amp;B&lt;C&gt;&quot;D&apos;</couponName>')); });
+t('タグの並び（head → multiRankCond → combineFlag → displayFlag → otherConditions）。旧形の条件要素は含まない', () => {
+  assert.equal(tagsOf(std({ minAmount: 500 }).xml).join(','), ['request', 'couponIssueRequest', 'coupon', 'couponName', 'couponCaption', 'couponStartDate', 'couponEndDate', 'issueCount', 'itemType', 'discountType', 'discountFactor', 'memberAvailMaxCount',
+    'multiRankCond', 'rankCond', 'combineFlag', 'displayFlag', 'otherConditions', 'otherCondition', 'conditionTypeCode', 'startValue'].join(','));
+  assert.ok(!/ageRangeCond|multiPrefectureCond|purchaseHistoryCond|birthmonthCond/.test(std({ minAmount: 500 }).xml)); });
+t('minAmount の検証: 負・小数・999999999 超は弾く / 999999999 は通る', () => {
+  [-1, 1.5, 1000000000, 'abc'].forEach(v => assert.equal(std({ minAmount: v }).ok, false, String(v)));
+  assert.equal(std({ minAmount: 999999999 }).ok, true); });
+t('variant 未指定の既定は legacy のまま（minAmount を渡しても otherConditions は出ない）', () => {
+  const r = ctx.buildCouponIssueXml_(Object.assign(base(), { minAmount: 3000 })); assert.ok(r.xml.includes('<multiPrefectureCond>') && !r.xml.includes('otherConditions')); });
+
 console.log('force（テスト専用）と sends 記録');
 const TP = () => ({ name: 'n', caption: 'c', start: D(Date.now() + 26 * 3600e3), end: D(Date.now() + 74 * 3600e3), issueCount: 1, discountType: 1, discountFactor: 100, memberAvailMaxCount: 1, variant: 'minimal' });
 t('force なし・coupon_enabled 未設定は発行しない / force=true ならそのゲートだけ通り HTTP 1 回', () => {

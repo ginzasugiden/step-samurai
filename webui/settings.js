@@ -13,7 +13,12 @@
     follow_body_too_long: 'フォローメールの本文は5000字以内にしてください。',
     bad_tier_count: '段階の数が正しくありません。', bad_boundary: '段階の区切りが正しくありません（★1〜5が重複・抜けなく、どれか1つの段階に入る必要があります）。',
     bad_coupon_url: 'クーポンURLは https:// で始まる *.rakuten.co.jp のURLだけ登録できます。',
-    terms_required: 'クーポンURLを保存するには、利用規約（v1.3）への同意が必要です。',
+    terms_required: 'クーポンの設定を保存するには、利用規約への同意が必要です（URL登録はv1.3以降、自動発行はv1.4以降）。',
+    bad_coupon_mode: 'クーポンの方式が正しくありません。',
+    bad_coupon_discount: '割引の種類・値が正しくありません（定額は1〜99999円、定率は1〜99%の整数）。',
+    bad_coupon_valid_days: '有効日数は1〜90の整数で入力してください。',
+    bad_coupon_min_amount: '最低購入金額は0〜999999の整数で入力してください（0で条件なし）。',
+    coupon_api_not_enabled: 'クーポンの自動発行は、運営による有効化が必要です。',
     confirm_required: '確認が必要です。', busy: '他の処理が実行中です。少し待ってからもう一度お試しください。',
     internal_error: '保存に失敗しました。時間をおいてもう一度お試しください。', unauthorized: 'ログインの有効期限が切れました。もう一度ログインしてください。',
     tenant_not_sendable: '現在の店舗の状態ではテスト送信できません。', send_failed: 'テスト送信に失敗しました。', template_missing: 'フォローメールの文面が未登録です。',
@@ -28,6 +33,7 @@
     if (ms) return ms[1] + '通目の' + ({ text_required: '件名と本文を入力してください。', subject_too_long: '件名は120字以内にしてください。', body_too_long: '本文は5000字以内にしてください。' })[ms[2]];
     var m = /^tier(\d)_(text_required|subject_too_long|body_too_long)$/.exec(e);
     if (m) return '段階' + m[1] + 'の' + ({ text_required: '件名と本文を入力してください。', subject_too_long: '件名は120字以内にしてください。', body_too_long: '本文は5000字以内にしてください。' })[m[2]];
+    if (/^(bad_coupon_(mode|discount|valid_days|min_amount)|coupon_api_not_enabled)$/.test(e) && r.tier) return '段階' + r.tier + ': ' + ERR[e];
     return ERR[e] || ('エラー: ' + e);
   }
 
@@ -240,9 +246,18 @@
   function collectTierInputs() {
     [1, 2, 3].forEach(function (n) {
       var card = document.querySelector('.tier-card[data-tier="' + n + '"]'); if (!card) return;
-      review.tiers[n] = { enabled: card.querySelector('.t-enabled').checked, subject: card.querySelector('.t-subject').value, body: card.querySelector('.t-body').value, coupon_url: card.querySelector('.t-coupon').value };
+      var mode = card.querySelector('.t-cmode:checked');
+      review.tiers[n] = { enabled: card.querySelector('.t-enabled').checked, subject: card.querySelector('.t-subject').value, body: card.querySelector('.t-body').value, coupon_url: card.querySelector('.t-coupon').value,
+        coupon: { mode: mode ? mode.value : 'url', discount_type: card.querySelector('.t-ctype').value, discount_value: card.querySelector('.t-cvalue').value.trim(),
+          valid_days: card.querySelector('.t-cdays').value.trim(), min_amount: card.querySelector('.t-cmin').value.trim(), once: card.querySelector('.t-conce').checked } };
     });
   }
+  function couponDefaults(c) {
+    c = c || {};
+    return { mode: c.mode === 'api' ? 'api' : 'url', discount_type: c.discount_type ? String(c.discount_type) : '1', discount_value: c.discount_value ? String(c.discount_value) : '',
+      valid_days: c.valid_days ? String(c.valid_days) : '30', min_amount: c.min_amount ? String(c.min_amount) : '0', once: c.once === false ? false : true };
+  }
+  function apiEnabled() { return !!(state.data && state.data.coupon_api && state.data.coupon_api.enabled); }
   function renderDiagram() {
     var box = $('r-diagram'); box.textContent = '';
     var rs = rangesOf(review.count, review.b1, review.b2);
@@ -252,8 +267,9 @@
       var row = el('div', 'dg-row t' + r.tier);
       row.appendChild(el('span', 'dg-star', '★'.repeat(star) + '☆'.repeat(5 - star)));
       row.appendChild(el('span', t.enabled ? '' : 'dg-send-off', '段階' + r.tier + (t.enabled ? '' : '（送らない）')));
-      var has = !!(t.coupon_url && t.coupon_url.trim());
-      row.appendChild(el('span', 'dg-coupon ' + (has ? 'has' : 'none'), t.enabled ? (has ? 'クーポンあり' : 'クーポンなし') : '—'));
+      var isApi = !!(t.coupon && t.coupon.mode === 'api');
+      var has = isApi || !!(t.coupon_url && t.coupon_url.trim());
+      row.appendChild(el('span', 'dg-coupon ' + (has ? 'has' : 'none'), t.enabled ? (isApi ? 'クーポンあり（自動発行）' : (has ? 'クーポンあり' : 'クーポンなし')) : '—'));
       box.appendChild(row);
     }
   }
@@ -262,7 +278,7 @@
     var rs = rangesOf(review.count, review.b1, review.b2);
     var couponOk = state.data.terms && state.data.terms.coupon_ok;
     [1, 2, 3].forEach(function (n) {
-      var used = n <= review.count; var t = review.tiers[n] || { enabled: false, subject: '', body: '', coupon_url: '' };
+      var used = n <= review.count; var t = review.tiers[n] || { enabled: false, subject: '', body: '', coupon_url: '', coupon: couponDefaults(null) };
       var card = el('div', 'tier-card' + (used ? '' : ' unused')); card.setAttribute('data-tier', String(n));
       var rg = rs.filter(function (x) { return x.tier === n; })[0];
       card.appendChild(el('h3', null, '段階' + n + (rg ? '（★' + rg.from + (rg.from === rg.to ? '' : '〜★' + rg.to) + '）' : '（使用していません。入力内容は保持されます）')));
@@ -273,8 +289,41 @@
       card.appendChild(el('label', null, '本文（5000字以内）'));
       var body = document.createElement('textarea'); body.rows = 9; body.maxLength = 5000; body.className = 't-body'; body.value = t.body; body.disabled = !used; card.appendChild(body);
       card.appendChild(el('div', 'coupon-note', '★の数によってクーポンの有無や内容を変えると、楽天市場のレビューガイドラインに抵触するおそれがあります。設定内容は店舗様の責任で管理してください。'));
-      card.appendChild(el('label', null, 'クーポンURL（任意。https://…rakuten.co.jp のURLのみ。空欄ならクーポンの行は送りません）'));
-      var cu = document.createElement('input'); cu.type = 'url'; cu.maxLength = 500; cu.className = 't-coupon'; cu.value = t.coupon_url; cu.disabled = !used || !couponOk; cu.placeholder = 'https://coupon.rakuten.co.jp/...'; card.appendChild(cu);
+      // ---- クーポン: URLを登録する（現行）／自動で発行する ----
+      var cp = couponDefaults(t.coupon), canApi = apiEnabled();
+      card.appendChild(el('label', null, 'クーポン'));
+      var modeBox = el('div', 'coupon-mode');
+      var mkRadio = function (value, text, disabled) {
+        var lb = el('label', 'enabled-line'); var r = document.createElement('input'); r.type = 'radio'; r.name = 'cmode' + n; r.value = value; r.className = 't-cmode';
+        r.checked = cp.mode === value; r.disabled = !used || !!disabled; lb.appendChild(r); lb.appendChild(document.createTextNode(' ' + text)); modeBox.appendChild(lb); return r;
+      };
+      var rUrl = mkRadio('url', 'クーポンURLを登録する（現行）', false);
+      var rApi = mkRadio('api', '自動で発行する', !canApi && cp.mode !== 'api');
+      card.appendChild(modeBox);
+      if (!canApi) card.appendChild(el('div', 'hint', '自動発行は準備中です（運営による有効化が必要です）'));
+      var urlBox = el('div', 'coupon-url-box');
+      urlBox.appendChild(el('label', null, 'クーポンURL（任意。https://…rakuten.co.jp のURLのみ。空欄ならクーポンの行は送りません）'));
+      var cu = document.createElement('input'); cu.type = 'url'; cu.maxLength = 500; cu.className = 't-coupon'; cu.value = t.coupon_url; cu.disabled = !used || !couponOk; cu.placeholder = 'https://coupon.rakuten.co.jp/...'; urlBox.appendChild(cu);
+      card.appendChild(urlBox);
+      var apiBox = el('div', 'coupon-api-box');
+      var mkField = function (labelText, input) { apiBox.appendChild(el('label', null, labelText)); apiBox.appendChild(input); return input; };
+      var selType = document.createElement('select'); selType.className = 't-ctype';
+      [['1', '定額（円引き）'], ['2', '定率（%引き）']].forEach(function (p) { var o = el('option', null, p[1]); o.value = p[0]; selType.appendChild(o); });
+      selType.value = cp.discount_type; selType.disabled = !used; mkField('割引の種類', selType);
+      var numField = function (cls, value, min, max) { var i = document.createElement('input'); i.type = 'number'; i.min = String(min); i.max = String(max); i.step = '1'; i.inputMode = 'numeric'; i.className = cls; i.value = value; i.disabled = !used; return i; };
+      mkField('割引の値（定額: 1〜99999円 / 定率: 1〜99%）', numField('t-cvalue', cp.discount_value, 1, 99999));
+      mkField('有効日数（1〜90日。発行時刻の約65分後から数えます）', numField('t-cdays', cp.valid_days, 1, 90));
+      mkField('利用条件: 最低購入金額（円。0＝条件なし）', numField('t-cmin', cp.min_amount, 0, 999999));
+      var onceLine = el('label', 'enabled-line'); var onceCb = document.createElement('input'); onceCb.type = 'checkbox'; onceCb.className = 't-conce'; onceCb.checked = !!cp.once; onceCb.disabled = !used;
+      onceLine.appendChild(onceCb); onceLine.appendChild(document.createTextNode(' 1人1回まで利用できる')); apiBox.appendChild(onceLine);
+      apiBox.appendChild(el('div', 'hint', '発行したクーポンは、メール送信の約1時間後から使えます（楽天の仕様で開始時刻を1時間以上先にする必要があるため）。'));
+      apiBox.appendChild(el('div', 'hint', '1通のお礼メールにつき1枚（先着1名分）のクーポンを発行します。'));
+      apiBox.appendChild(el('div', 'hint', '発行に失敗した場合、その注文のお礼メールは送られず、運営に通知されます。'));
+      apiBox.appendChild(el('div', 'hint', '本文では {{coupon_url}}（発行されたクーポンのURL）と {{coupon_valid_until}}（有効期限）が使えます。'));
+      card.appendChild(apiBox);
+      var syncMode = function () { var api = rApi.checked; urlBox.hidden = api; apiBox.hidden = !api; };
+      syncMode();
+      [rUrl, rApi].forEach(function (r) { r.addEventListener('change', function () { syncMode(); collectTierInputs(); renderDiagram(); }); });
       if (used) {
         var row = el('div', 'row');
         var pv = el('button', 'secondary', 'プレビュー'), ts = el('button', 'secondary', 'テスト送信（店舗の登録メール宛て）');
@@ -282,7 +331,7 @@
         var out = el('pre', 'pv'); out.hidden = true; card.appendChild(out);
         var msg = el('p', 'msg'); msg.setAttribute('role', 'status'); card.appendChild(msg);
         var setM = function (m) { return function (text, ok) { m.textContent = text; m.className = 'msg ' + (ok ? 'ok' : 'err'); }; }(msg);
-        var draft = function () { collectTierInputs(); var x = review.tiers[n]; return { subject: x.subject, body: x.body, coupon_url: x.coupon_url }; };
+        var draft = function () { collectTierInputs(); var x = review.tiers[n]; return { subject: x.subject, body: x.body, coupon_url: x.coupon_url, coupon: { mode: x.coupon.mode } }; };
         pv.addEventListener('click', function () {
           callApi('preview_store_mail', { type: 'review', tier_no: n, draft: draft() }).then(function (r) {
             if (!r.ok) { setM(errText(r), false); return; }
@@ -303,7 +352,7 @@
   function renderReview() {
     var rv = state.data.review || {};
     review.count = rv.tier_count || 2; review.b1 = rv.b1 || 3; review.b2 = rv.b2 || null;
-    review.tiers = {}; [1, 2, 3].forEach(function (n) { var t = (rv.tiers || {})[n] || {}; review.tiers[n] = { enabled: !!t.enabled, subject: t.subject || '', body: t.body || '', coupon_url: t.coupon_url || '' }; });
+    review.tiers = {}; [1, 2, 3].forEach(function (n) { var t = (rv.tiers || {})[n] || {}; review.tiers[n] = { enabled: !!t.enabled, subject: t.subject || '', body: t.body || '', coupon_url: t.coupon_url || '', coupon: couponDefaults(t.coupon) }; });
     $('r-count').value = String(review.count); syncBoundaryControls();
     $('unconfigured-note').hidden = !!rv.configured;
     $('terms-note').hidden = !!(state.data.terms && state.data.terms.coupon_ok);
@@ -321,7 +370,13 @@
   async function saveReview(confirmed) {
     collectTierInputs(); syncBoundaryControls();
     var tiers = {};
-    for (var n = 1; n <= review.count; n++) tiers[n] = review.tiers[n];
+    for (var n = 1; n <= review.count; n++) {
+      var tt = review.tiers[n];
+      // 自動発行が使えない店舗が URL 登録のまま保存するときは coupon を送らない（既存値を変えない）
+      var c = tt.coupon;
+      tiers[n] = { enabled: tt.enabled, subject: tt.subject, body: tt.body, coupon_url: tt.coupon_url };
+      if (apiEnabled() || c.mode === 'api') tiers[n].coupon = c.mode === 'api' ? c : { mode: 'url' };
+    }
     var payload = { review: { tier_count: review.count, b1: review.b1, b2: review.b2, tiers: tiers } };
     if (confirmed) payload.confirm_diff_coupon = true;
     var r = await callApi('save_store_settings', payload);

@@ -36,3 +36,14 @@ clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1EUtC8oXGpF
   - 送信除外: 3つの欄を空にして保存すると従来と同じ対象に戻る。
   - `{{order_history_url}}`: 文面から変数を消す。古いコードに戻した場合、文面に残った `{{order_history_url}}` はそのまま文字として送られるので、**コードを戻す前に文面から消すこと**。
 - コードを戻した後も、sends に残った `follow2` / `follow3` の行は古いコードでは無視される（1通目の重複判定は type が `follow` の行だけを見る）。
+
+## PHASE 2（クーポンの自動発行）
+
+タグ: `backup/pre-phase2-20261130`
+
+- 追加されたもの: settings キー `coupon_api_enabled`（既定 false）と `tier{N}_coupon_mode` ほか、テナントシートの `coupon_issues` タブ（自動発行を使ったときだけ作られる）。列の追加は無い。
+- **設定だけで止める（最優先）: `coupon_api_enabled` を `false` に戻す。** その時点から発行 API は一切呼ばれず、自動発行にしていた段階も登録済みのクーポンURL（空ならクーポン行なし）でお礼メールが送られる。
+- コードを戻す前に確認すること:
+  - sends に `send_failed: coupon_issue_failed` の行があると、その注文のお礼メールは古いコードでも「送信済み」と見なされて送られない。送りたい場合は、その行の result を `error: …` で始まる文字に書き換える。
+  - すでに発行したクーポンは楽天側に残る。不要なら RMS のクーポン管理で削除する（`coupon_issues` タブにクーポンコードの一覧がある）。
+- `buildCouponIssueXml_` の既定の形式（`legacy`）は変えていないので、旧経路（`runCouponTestTokyoflower` など）は戻さなくても以前と同じ。

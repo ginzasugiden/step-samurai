@@ -73,13 +73,22 @@ function sendReviewThanksMail(tenantId, order, opts) {
   const creds = getRmsCredentials(tenantId);
   const vars  = buildReviewThanksMailVars_(order, creds);
   let subject, body, templateId = 'review_thanks_v1';
+  let apiTier = null;   // クーポン自動発行（api モード）の段階設定。null なら従来どおり（登録済みのクーポンURL）
   if (order.tier_no) {
     // ★段階別（review_tiers.gs）。段階設定が読めない・無効・文面が空なら送らない（fail-closed）
     const cfg = getReviewTierConfig_(tenantId);
     const tc  = cfg && cfg.tiers[order.tier_no];
     if (!tc || !tc.enabled || !tc.subject || !tc.body) return { skipped: 'tier_not_sendable' };
-    const mail = renderTierMail_(tc, vars, order.review_rating);
-    subject = mail.subject; body = mail.body; templateId = 'review_tier' + order.tier_no;
+    templateId = 'review_tier' + order.tier_no;
+    if (tc.coupon && tc.coupon.mode === 'api' && isCouponApiActive_(tenantId)) {
+      // 自動発行: 発行は dry_run 判定のあと。ここでは URL・有効期限の位置を仮の値にした文面だけ準備する（coupon_url が空でも {{coupon_url}} の行を残す）
+      apiTier = tc;
+      const pv = renderTierMail_(Object.assign({}, tc, { coupon_url: 'https://coupon.rakuten.co.jp/', coupon_valid_until: 'yyyy/MM/dd' }), vars, order.review_rating);
+      subject = pv.subject; body = pv.body;
+    } else {
+      const mail = renderTierMail_(tc, vars, order.review_rating);
+      subject = mail.subject; body = mail.body;
+    }
   } else {
     const tpl = getTenantTemplateRaw_(tenantId, 'review_thanks_v1');
     if (!tpl) {
@@ -94,6 +103,21 @@ function sendReviewThanksMail(tenantId, order, opts) {
   if (isTenantDryRun_(tenantId)) {
     Logger.log(`[DRY_RUN] would send review_thanks mail to ${to} (order=${order.order_number}) subject=${subject}`);
     return { skipped: 'dry_run', to: to, subject: subject };
+  }
+
+  if (apiTier) {
+    // クーポン自動発行（coupon_issue.gs）。冪等キーで二重発行しない。メール送信が失敗しても、次回は issued 行を再利用する
+    const iss = issueReviewCoupon_(tenantId, order, order.tier_no, apiTier.coupon);
+    if (!iss.ok) {
+      if (iss.error === 'coupon_issue_failed') {
+        // 送らない。result が 'error' で始まらないので自動では再試行しない（偽陰性による二重発行を避ける）。運営が要対応一覧から再試行する
+        recordSendWithExtras_(sends, order.order_number, order.buyer_key, recordType, templateId, 'send_failed: coupon_issue_failed', { tier_no: order.tier_no || '', rating: order.review_rating === undefined ? '' : order.review_rating });
+        return { skipped: 'coupon_issue_failed' };
+      }
+      return { skipped: iss.error };   // busy / billing_not_allowed / coupon_api_not_enabled は何も記録せず次回また判定
+    }
+    const mail = renderTierMail_(Object.assign({}, apiTier, { coupon_url: iss.coupon_url, coupon_valid_until: iss.valid_until }), vars, order.review_rating);
+    subject = mail.subject; body = mail.body;
   }
 
   let result;
@@ -193,7 +217,7 @@ function sendPendingReviewThanks(tenantId) {
     if (attempted >= maxSends) { deferred++; return; }
     try {
       const r = sendReviewThanksMail(tenantId, order);
-      if (r && r.sent) attempted++;
+      if (r && (r.sent || r.skipped === 'coupon_issue_failed')) attempted++;   // 発行を試みた分も上限に数える（自動発行の API 呼び出し数の上限）
     } catch (e) {
       attempted++;
       Logger.log(`sendReviewThanksMail error [${order.order_number}]: ${e.message}`);

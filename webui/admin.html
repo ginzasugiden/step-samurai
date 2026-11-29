@@ -48,6 +48,13 @@
       <div class="table-wrap"><table id="license-problems-table"><thead><tr><th>tenant_id</th><th>店舗名</th><th>原因</th><th>期限</th><th>残り日数</th></tr></thead><tbody></tbody></table></div>
     </section>
 
+    <section class="card" id="coupon-problems-card" hidden>
+      <h2>要対応：クーポン発行に失敗した注文</h2>
+      <p class="hint">レビューお礼のクーポン自動発行に失敗した注文です。その注文のお礼メールは送られていません（自動では再試行しません）。原因を確認してから「再試行」を押すと、次の毎時実行で再び発行・送信を試みます。楽天側で発行済みでないかをRMSのクーポン管理で確認してから押してください。</p>
+      <div class="table-wrap"><table id="coupon-problems-table"><thead><tr><th>tenant_id</th><th>店舗名</th><th>注文番号</th><th>段階</th><th>日時</th><th>内容</th><th></th></tr></thead><tbody></tbody></table></div>
+      <p id="coupon-retry-result" class="msg" role="status"></p>
+    </section>
+
     <section class="card">
       <h2>テナント一覧</h2>
       <div class="table-wrap"><table id="tenant-table"><thead>

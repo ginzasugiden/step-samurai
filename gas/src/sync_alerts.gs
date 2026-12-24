@@ -115,11 +115,15 @@ function logSyncAlert_(tenantId, episodeSince, stage, cause, elapsedHours, to) {
 
 // ===== 店舗画面・管理画面向けの状態 =====
 
-/** 状態のまとめ。nowMs はテスト用に注入できる。banner は店舗画面の赤い帯を出すか */
-function getSyncStatus_(tenantId, nowMs, extTokenIssuedAt) {
+/**
+ * 状態のまとめ。nowMs はテスト用に注入できる。banner は店舗画面の赤い帯を出すか。
+ * lastReceivedAt（tenant_auth の last_used_at）は、settings に最終成功が無いときの成功の記録として使う。
+ */
+function getSyncStatus_(tenantId, nowMs, extTokenIssuedAt, lastReceivedAt) {
   nowMs = nowMs || Date.now();
   const m = settingMap_(tenantId);
-  const lastMs = parseJstMs_(m.last_review_sync_at);
+  const lastAt = !isNaN(parseJstMs_(m.last_review_sync_at)) ? m.last_review_sync_at : (lastReceivedAt || '');
+  const lastMs = parseJstMs_(lastAt);
   const reportedMs = parseJstMs_(m.ext_status_at);
   const ageH = isNaN(lastMs) ? null : (nowMs - lastMs) / 3600000;
   const status = m.ext_status || '';
@@ -132,7 +136,7 @@ function getSyncStatus_(tenantId, nowMs, extTokenIssuedAt) {
   const bannerStale = ageH !== null && ageH > SYNC_BANNER_HOURS_;
   return {
     state: state, cause: cause, status: status, version: m.ext_version || '',
-    last_review_sync_at: m.last_review_sync_at || '', ext_status_at: m.ext_status_at || '',
+    last_review_sync_at: lastAt, ext_status_at: m.ext_status_at || '',
     age_hours: ageH === null ? null : Math.round(ageH * 10) / 10,
     over_48h: ageH !== null && ageH > SYNC_STALE_HOURS_,
     banner: state === 'action' || bannerStale,
@@ -149,18 +153,36 @@ function activeExtTokenIssuedMap_() {
   return out;
 }
 
+/** { tenant_id: 有効な ext_review の last_used_at（成功した受信の日時） } */
+function activeExtTokenLastReceivedMap_() {
+  const out = {};
+  try {
+    const s = extTokenSummaryByTenant_(getTenantAuthSheet_().getDataRange().getValues());
+    Object.keys(s).forEach(k => { out[k] = s[k].last_received_at; });
+  } catch (e) { /* 読めなければ空 */ }
+  return out;
+}
+
+/** 記録されている起点（ms）。空・解釈できない・その後に取り込みが成功している（起点が無効）なら NaN */
+function syncOriginMs_(s, nowMs) {
+  const since = parseJstMs_(s.problem_since);
+  const last = parseJstMs_(s.last_review_sync_at);
+  return last > since && last <= nowMs ? NaN : since;
+}
+
 /** 管理画面向け: 要対応の店舗を経過時間の長い順に返す（読み取りのみ） */
 function listSyncProblems_(nowMs) {
   nowMs = nowMs || Date.now();
   const issued = activeExtTokenIssuedMap_();
+  const received = activeExtTokenLastReceivedMap_();
   const out = [];
   listAllTenants_().forEach(t => {
     if (t.status !== 'active' || !issued[t.tenant_id]) return;
     let s;
-    try { s = getSyncStatus_(t.tenant_id, nowMs, issued[t.tenant_id]); } catch (e) { return; }
+    try { s = getSyncStatus_(t.tenant_id, nowMs, issued[t.tenant_id], received[t.tenant_id]); } catch (e) { return; }
     if (s.state !== 'action') return;
     let elapsed = 0;
-    const since = parseJstMs_(s.problem_since);
+    const since = syncOriginMs_(s, nowMs);
     if (!isNaN(since)) elapsed = (nowMs - since) / 3600000;
     else if (s.age_hours !== null) elapsed = s.age_hours;
     else { const im = parseJstMs_(issued[t.tenant_id]); elapsed = isNaN(im) ? 0 : (nowMs - im) / 3600000; }
@@ -172,7 +194,11 @@ function listSyncProblems_(nowMs) {
 
 // ===== メール =====
 
-function buildSyncAlertMail_(tenant, stage, cause, elapsedHours) {
+function lastSyncLine_(lastAt) {
+  return `■ 最後に成功した日時: ${lastAt ? lastAt + '（日本時間）' : 'まだありません'}`;
+}
+
+function buildSyncAlertMail_(tenant, stage, cause, elapsedHours, lastAt) {
   const hours = Math.floor(elapsedHours);
   const lines = [
     `${tenant.shop_name} 様`,
@@ -181,6 +207,7 @@ function buildSyncAlertMail_(tenant, stage, cause, elapsedHours) {
     '',
     `■ 経過時間: 約${hours}時間`,
     `■ 原因: ${SYNC_CAUSE_LABEL_[cause] || cause}`,
+    lastSyncLine_(lastAt),
     '',
     '■ 対処手順',
     '1. パソコンの Chrome を起動します。',
@@ -195,7 +222,7 @@ function buildSyncAlertMail_(tenant, stage, cause, elapsedHours) {
 }
 
 /** 14日を超えた後の運営宛て（週1回）。店舗名・店舗ID・原因・経過日数・起点のみ。秘密値・購入者情報は入れない */
-function buildSyncAdminMail_(tenant, cause, elapsedHours, sinceStr) {
+function buildSyncAdminMail_(tenant, cause, elapsedHours, sinceStr, lastAt) {
   const days = Math.floor(elapsedHours / 24);
   const lines = [
     'レビューの自動取り込み（Chrome 拡張機能）の要対応が続いています。',
@@ -205,6 +232,7 @@ function buildSyncAdminMail_(tenant, cause, elapsedHours, sinceStr) {
     `■ 原因: ${SYNC_CAUSE_LABEL_[cause] || cause}`,
     `■ 経過日数: 約${days}日`,
     `■ 問題の起点: ${sinceStr}`,
+    lastSyncLine_(lastAt),
     '',
     '店舗宛ての自動メールは14日で停止しています。運営画面の要対応一覧から状況を確認し、店舗へ個別に連絡するか、拡張機能を使わない店舗であればレビュー取込トークンを失効してください。',
   ];
@@ -217,8 +245,11 @@ function sendSyncAlertMail_(to, mail) { MailApp.sendEmail(to, mail.subject, mail
 function sentStagesFor_(tenantId, episodeSince) {
   const data = getSyncAlertsSheet_().getDataRange().getValues();
   const stages = [];
+  // episode_since も Sheets が Date に変換するので、文字列に戻してから比べる
+  const tz = (() => { const ss = getMasterWorkbook_(); return ss.getSpreadsheetTimeZone ? ss.getSpreadsheetTimeZone() : 'Asia/Tokyo'; })();
+  const str = v => (v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd HH:mm:ss') : String(v));
   data.slice(1).forEach(r => {
-    if (String(r[1]) === tenantId && String(r[2]) === String(episodeSince)) stages.push(String(r[3]));
+    if (String(r[1]) === tenantId && str(r[2]) === String(episodeSince)) stages.push(String(r[3]));
   });
   return stages;
 }
@@ -231,12 +262,13 @@ function processSyncAlerts_(nowMs) {
   nowMs = nowMs || Date.now();
   const done = [];
   const issued = activeExtTokenIssuedMap_();
+  const received = activeExtTokenLastReceivedMap_();
   const adminEmail = PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL');
   const today = Utilities.formatDate(new Date(nowMs), 'Asia/Tokyo', 'yyyy-MM-dd');
   listAllTenants_().forEach(t => {
     if (t.status !== 'active' || !issued[t.tenant_id]) return;   // 拡張を使う active 店舗のみ（ECOS 経路の店舗などは対象外）
     try {
-      const s = getSyncStatus_(t.tenant_id, nowMs, issued[t.tenant_id]);
+      const s = getSyncStatus_(t.tenant_id, nowMs, issued[t.tenant_id], received[t.tenant_id]);
       if (s.state === 'ok') {
         if (s.problem_since) {   // 念のため: 状態が ok なのに起点が残っていれば消す（段階リセット）
           logSyncAlert_(t.tenant_id, s.problem_since, 'recovered', '', 0, '');
@@ -244,12 +276,16 @@ function processSyncAlerts_(nowMs) {
         }
         return;
       }
-      // 起点（エピソード）の決定
+      // 起点（エピソード）の決定。成功より古い起点は使わず決め直す
       let sinceStr = s.problem_since;
-      if (!sinceStr) {
+      if (isNaN(syncOriginMs_(s, nowMs))) {
         if (s.cause === 'never') sinceStr = fmtJstFromMs_(parseJstMs_(issued[t.tenant_id]));
         else if (s.cause === 'stale') sinceStr = fmtJstFromMs_(parseJstMs_(s.last_review_sync_at));
-        else sinceStr = fmtJstFromMs_(nowMs);
+        else {
+          const reported = parseJstMs_(s.ext_status_at);
+          const last = parseJstMs_(s.last_review_sync_at);
+          sinceStr = fmtJstFromMs_(!isNaN(reported) && !(last > reported) ? reported : nowMs);
+        }
         setTenantSettingValueAdmin_(t.tenant_id, 'ext_problem_since', sinceStr);
       }
       const elapsed = (nowMs - parseJstMs_(sinceStr)) / 3600000;
@@ -259,14 +295,14 @@ function processSyncAlerts_(nowMs) {
       const plan = planSyncAlert_(elapsed, sent, today, s.cause);
       if (plan.admin) {
         if (!adminEmail) { Logger.log(`processSyncAlerts_: ADMIN_EMAIL 未設定のため運営宛てを送らない tenant=${t.tenant_id}`); return; }
-        sendSyncAlertMail_(adminEmail, buildSyncAdminMail_(t, s.cause, elapsed, sinceStr));
+        sendSyncAlertMail_(adminEmail, buildSyncAdminMail_(t, s.cause, elapsed, sinceStr, s.last_review_sync_at));
         logSyncAlert_(t.tenant_id, sinceStr, plan.admin, s.cause, elapsed, '運営1件');
         done.push({ tenant_id: t.tenant_id, stage: plan.admin });
         return;
       }
       if (!plan.store) return;
       const next = { stage: plan.store, skipped: plan.storeSkipped };
-      const mail = buildSyncAlertMail_(t, next.stage, s.cause, elapsed);
+      const mail = buildSyncAlertMail_(t, next.stage, s.cause, elapsed, s.last_review_sync_at);
       const targets = [];
       if (t.shop_email) targets.push(t.shop_email);
       if (next.stage === '48h' && adminEmail) targets.push(adminEmail);   // 48時間経過は店舗と運営の両方

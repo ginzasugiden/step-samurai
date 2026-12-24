@@ -164,7 +164,7 @@ function handleTenantAction_(req) {
 
       case 'get_sync_status': {
         const issued = activeExtTokenIssuedMap_()[tenantId] || '';
-        return jsonResponse_(Object.assign({ ok: true, has_ext: !!issued }, getSyncStatus_(tenantId, Date.now(), issued)));
+        return jsonResponse_(Object.assign({ ok: true, has_ext: !!issued }, getSyncStatus_(tenantId, Date.now(), issued, activeExtTokenLastReceivedMap_()[tenantId])));
       }
 
       // ----- 楽天APIライセンスキーの期限（license_alerts.gs）。tenantId はトークンから解決したものだけ -----

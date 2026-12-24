@@ -125,3 +125,8 @@ cd gas && clasp deploy -u ginzasugiden -i AKfycbwYsGkYmSfstE4Ay_mrvlZa1qHv5ImZe1
 - 本番の受付へテスト応募を送らない（applications タブに実データが入り、運営に通知が飛ぶ）。疎通の確認は Turnstile トークンなしの `monitor_apply`（`not_ready` か `verify_failed` で返り、シートへ書く前に終わる）で行う。
 
 - テスト発行: GAS エディタで `dryRunCouponIssueTestTokyoflower`（送らずに XML を確認）→ `runCouponIssueTestTokyoflower`（定額100円・1枚・2日間を1回だけ発行。`coupon_api_enabled` は見ない・変えない）。発行したテスト用クーポンは RMS で削除する。
+
+**sync_alerts の誤検知修正（2026-12-25）**（戻すときのタグは `backup/pre-ext-alert-20261225`）
+- Sheets は `'yyyy-MM-dd HH:mm:ss'` の文字列を Date に自動変換する。settings の日時キーは `SETTING_DATETIME_KEYS_`（`config.gs`）に入れないと `'yyyy-MM-dd'` に切り詰められ、`parseJstMs_` が NaN になる（これで取込が正常でも「一度も動いていない」と通知し、本当の停止の警告は出なかった）。日時を保存するキーを足すときは必ず追加する。他のタブの日時も Date で返る前提で読む。
+- 起点（`ext_problem_since`）より後に取り込みが成功していれば起点を決め直す。settings に最終成功が無ければ `tenant_auth` の `last_used_at` を使う。
+- 診断: GAS エディタで `diagExtAlertTokyoflower()`（読み取り専用。A=誤検知／B=停止）。回帰テストは `tests/ext_alert_tests.js`（文字列を Date に変換するモック）。

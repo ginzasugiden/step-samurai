@@ -103,6 +103,17 @@ function findUnknownPlaceholders_(str) {
 
 // ===== settings タブ =====
 
+/** 秒まで必要な日時キー。Sheets は 'yyyy-MM-dd HH:mm:ss' を Date に自動変換するため、読むときに元の形式へ戻す */
+const SETTING_DATETIME_KEYS_ = ['last_review_sync_at', 'ext_status_at', 'ext_problem_since'];
+
+/** settings の value セルを文字列にする。Date は日付キーなら 'yyyy-MM-dd'、日時キーならシートのタイムゾーンで秒まで */
+function settingValueStr_(key, v, ss) {
+  if (!(v instanceof Date)) return String(v ?? '');
+  if (SETTING_DATETIME_KEYS_.indexOf(key) < 0) return Utilities.formatDate(v, 'Asia/Tokyo', 'yyyy-MM-dd');
+  const tz = ss && ss.getSpreadsheetTimeZone ? ss.getSpreadsheetTimeZone() : 'Asia/Tokyo';
+  return Utilities.formatDate(v, tz, 'yyyy-MM-dd HH:mm:ss');
+}
+
 /**
  * settings タブの全行を返す（キャッシュあり）。
  * タブ自体が無ければ null（呼び出し側は fail-closed で扱うこと）。
@@ -126,7 +137,7 @@ function getTenantSettingsRaw_(tenantId) {
     .filter(r => r[idx('key')])
     .map(r => ({
       key:                String(r[idx('key')]),
-      value:              r[idx('value')] instanceof Date ? Utilities.formatDate(r[idx('value')], 'Asia/Tokyo', 'yyyy-MM-dd') : String(r[idx('value')] ?? ''),
+      value:              settingValueStr_(String(r[idx('key')]), r[idx('value')], ss),
       description:        String(r[idx('description')] || ''),
       editable_by_tenant: String(r[idx('editable_by_tenant')]).toUpperCase() === 'TRUE',
     }));
